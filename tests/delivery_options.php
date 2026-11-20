@@ -22,4 +22,10 @@ checkOption(count(DeliveryOptions::catalog($pdo,1)['variations'][0]['options'])=
 DeliverySettings::save($pdo,'test@example.test','variation','V',['options'=>[]]);
 checkOption(DeliveryOptions::catalog($pdo,1)['variations'][0]['options']===[],'Clear options');
 checkOption(DeliveryOptions::fromRow(['delivery_time_days'=>10,'delivery_price'=>0,'delivery_price_type'=>'amount'])[0]['value']==='0','Legacy free delivery');
+$pdo->exec("ALTER TABLE variations ADD COLUMN parent_id INTEGER; INSERT INTO variations(variation_id,product_id,name,price_display_mode,parent_id) VALUES(2,1,'Printed','variation',1); INSERT INTO prices(price_id,variation_id,min_quantity,max_quantity,price) VALUES(2,2,10,99,NULL),(3,2,100,NULL,0)");
+$fullCatalog=DeliveryOptions::catalog($pdo,1);
+checkOption($fullCatalog['variations'][1]['parentId']===1,'All-costs catalog preserves parent context');
+$byId=array_column($fullCatalog['prices'],null,'id');
+checkOption($byId[2]['configured']===false,'Missing pricing must not be reported as free');
+checkOption($byId[3]['configured']===true && $byId[3]['price']===0.0,'Explicit zero is a configured price');
 echo "Delivery options: multiple values, validation, clearing, legacy fallback and scoped catalog passed.\n";

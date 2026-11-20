@@ -86,11 +86,26 @@
   flex-shrink: 0;
 }
 
+.estimate-download > div:first-child {
+  min-width: 0;
+}
+
+.estimate-download-actions {
+  display: flex;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
 @media (max-width: 640px) {
   .estimate-download {
     align-items: stretch;
     flex-direction: column;
     padding: 20px;
+  }
+
+  .estimate-download-actions .btn {
+    flex: 1 1 auto;
   }
 }
 
@@ -970,7 +985,8 @@
   font-size: 0.66rem;
 }
 
-.price-summary dd {
+.price-summary dd,
+#bb_delivery_percentage {
   margin: 0;
   color: var(--ink);
   font-size: 0.7rem;

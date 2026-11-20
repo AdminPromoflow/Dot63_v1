@@ -82,21 +82,20 @@ export class CustomerEstimate {
   constructor(options) {
     Object.assign(this, options);
     this.button = document.getElementById("download_estimate_pdf");
+    this.costButton = document.getElementById("download_all_costs_pdf");
     this.status = document.getElementById("estimate_download_status");
     this.pending = false;
     // No selection-change listeners: neither PDF assets nor documents are
     // generated until the customer explicitly requests this download.
     this.button?.addEventListener("click", () => this.download());
+    this.costButton?.addEventListener("click", () => this.downloadAllCosts());
   }
 
   async download() {
     if (this.pending) return;
     try {
       const snapshot = captureSelection(this.store, this.variations, this.getSku());
-      this.pending = true;
-      this.button.disabled = true;
-      this.button.setAttribute("aria-busy", "true");
-      this.button.textContent = "Preparing PDF…";
+      this.setPending(true, this.button);
       this.showStatus("Preparing the estimate for your selected options.");
       const extras = variationExtras(snapshot.catalog, snapshot.variationIds, snapshot.quantity)
         || await this.prices.makeRequest(this.prices.api.previewUrl, {
@@ -114,10 +113,46 @@ export class CustomerEstimate {
     } catch (error) {
       this.showStatus(error.message || "The PDF could not be downloaded. Please try again.", "error");
     } finally {
-      this.pending = false;
-      this.button.disabled = false;
-      this.button.removeAttribute("aria-busy");
-      this.button.textContent = "Download PDF";
+      this.setPending(false);
+    }
+  }
+
+  async downloadAllCosts() {
+    if (this.pending) return;
+    try {
+      const sku = this.store.product?.sku || this.getSku();
+      if (!sku || !this.store.product) throw new Error("Please load a product before downloading its costs.");
+      this.setPending(true, this.costButton);
+      this.showStatus("Preparing all product options, price tiers and delivery charges.");
+      // Read the entire public product catalog only on demand. This does not
+      // traverse or change the customer's currently selected options.
+      const [{buildCostCatalog}, payload] = await Promise.all([
+        import(new URL("./cost_catalog.js" + new URL(import.meta.url).search, import.meta.url)),
+        this.prices.makeRequest(this.prices.api.previewUrl, {
+          action: "get_customer_preview", sku
+        }, {requireSuccess: true})
+      ]);
+      const catalog = buildCostCatalog(payload);
+      const {downloadCostCatalogPdf} = await import(new URL(
+        "./estimate_pdf.js" + new URL(import.meta.url).search, import.meta.url
+      ));
+      await downloadCostCatalogPdf(catalog);
+      this.showStatus("Your PDF with all product costs is ready.");
+    } catch (error) {
+      this.showStatus(error.message || "The costs PDF could not be downloaded. Please try again.", "error");
+    } finally {
+      this.setPending(false);
+    }
+  }
+
+  setPending(pending, activeButton = null) {
+    this.pending = pending;
+    for (const [button, label] of [[this.button, "Download PDF"], [this.costButton, "All costs PDF"]]) {
+      if (!button) continue;
+      button.disabled = pending;
+      if (pending && button === activeButton) button.setAttribute("aria-busy", "true");
+      else button.removeAttribute("aria-busy");
+      button.textContent = pending && button === activeButton ? "Preparing PDF…" : label;
     }
   }
 

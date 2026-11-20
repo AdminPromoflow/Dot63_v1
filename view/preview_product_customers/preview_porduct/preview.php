@@ -23,6 +23,7 @@ $moduleFiles = [
   dirname(__DIR__) . '/variations/variations.js',
   dirname(__DIR__) . '/estimate/estimate.js',
   dirname(__DIR__) . '/estimate/estimate_pdf.js',
+  dirname(__DIR__) . '/estimate/cost_catalog.js',
 ];
 
 $cssTime = is_file($cssFile) ? filemtime($cssFile) : '1';
@@ -276,9 +277,13 @@ foreach ($moduleFiles as $moduleFile) {
         <span class="section-kicker">Your configuration</span>
         <h2 id="estimate_download_heading">Download your product estimate</h2>
         <p>Your PDF includes the options, quantity, delivery and costs selected when you click Download PDF.</p>
+        <p>All costs PDF lists every product option, quantity tier and delivery surcharge.</p>
         <p id="estimate_download_status" role="status" aria-live="polite" hidden></p>
       </div>
-      <button type="button" class="btn btn-primary" id="download_estimate_pdf" aria-describedby="estimate_download_status">Download PDF</button>
+      <div class="estimate-download-actions" role="group" aria-label="Download product PDFs">
+        <button type="button" class="btn btn-primary" id="download_estimate_pdf" aria-describedby="estimate_download_status">Download PDF</button>
+        <button type="button" class="btn btn-secondary" id="download_all_costs_pdf" aria-describedby="estimate_download_status">All costs PDF</button>
+      </div>
     </section>
   </div>
 </main>

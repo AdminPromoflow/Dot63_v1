@@ -28,6 +28,7 @@ const file = name => path.join(output, `dot63-estimate-${name}`);
     const page = await browser.newPage({viewport: {width: 1280, height: 900}});
     page.setDefaultTimeout(10000);
     const errors = [], downloads = [], pdfRequests = [];
+    let previewRequests = 0, rejectNextCatalog = false;
     page.on('pageerror', error => errors.push(error.message));
     page.on('download', download => downloads.push(download));
     const tier = (price_id, price, min_quantity = 10, max_quantity = null) => ({price_id, price, min_quantity, max_quantity});
@@ -45,7 +46,7 @@ const file = name => path.join(output, `dot63-estimate-${name}`);
       8: row(8, 'Découpe spéciale', 20, 'variation', [tier(8, 2, 150)])
     };
     const catalog = {
-      variations: Object.values(rows).map(row => ({id: row.variation.variation_id, name: row.variation.name, mode: row.variation.price_display_mode,
+      variations: Object.values(rows).map(row => ({id: row.variation.variation_id, parentId: ({2: 1, 3: 1, 4: 2, 5: 2, 6: 2, 7: 2, 8: 3})[row.variation.variation_id] || 0, name: row.variation.name, mode: row.variation.price_display_mode,
         options: row.variation.variation_id === 1 ? [{days: 15, type: 'percentage', value: 0}, {days: 5, type: 'percentage', value: 10}] : []})),
       prices: Object.values(rows).flatMap(row => row.prices.map(price => ({id: price.price_id, variationId: row.variation.variation_id,
         min: price.min_quantity, max: price.max_quantity, price: price.price, options: []})))
@@ -62,8 +63,15 @@ const file = name => path.join(output, `dot63-estimate-${name}`);
       if (url.pathname.endsWith('/security/csrf.php')) return reply({token: 'a'.repeat(64)});
       if (url.pathname.endsWith('/order/product.php')) {
         const data = route.request().postDataJSON();
-        if (data.action === 'get_customer_preview') return reply({success: true, root_variation_id: 1, delivery_catalog: catalog,
-          product: {sku: 'PDF-TEST', name: 'Bandera de exposición', supplier_name: 'Test supplier'}});
+        if (data.action === 'get_customer_preview') {
+          previewRequests++;
+          if (rejectNextCatalog) {
+            rejectNextCatalog = false;
+            return route.fulfill({status: 404, contentType: 'application/json', body: JSON.stringify({success: false, error: 'This product is unavailable.'})});
+          }
+          return reply({success: true, root_variation_id: 1, delivery_catalog: catalog,
+            product: {sku: 'PDF-TEST', name: 'Bandera de exposición', supplier_name: 'Test supplier'}});
+        }
         if (data.action === 'get_customer_variation_children') {
           const children = ({1: [2, 3], 2: [4, 5, 6, 7], 3: [8]})[data.variation_id] || [];
           return reply({success: true, current: rows[data.variation_id], children: children.map(id => rows[id]), types: [
@@ -71,7 +79,7 @@ const file = name => path.join(output, `dot63-estimate-${name}`);
         }
         throw Error(`Unexpected API request: ${data.action}`);
       }
-      if (url.pathname.includes('/vendor/') || url.pathname.endsWith('/estimate_pdf.js')) pdfRequests.push(url.pathname);
+      if (url.pathname.includes('/vendor/') || /\/(estimate_pdf|cost_catalog)\.js$/.test(url.pathname)) pdfRequests.push(url.pathname);
       if (url.pathname.endsWith('jspdf.umd.min.js')) await generatorGate;
       const asset = path.join(root, url.pathname);
       if (!fs.existsSync(asset)) return route.fulfill({status: 404, body: ''});
@@ -101,6 +109,7 @@ const file = name => path.join(output, `dot63-estimate-${name}`);
     await page.locator('input[name="delivery_option"][value="5"]').check();
     assert.equal(await page.locator('#bb_total').textContent(), '£412.50');
     assert.deepEqual(pdfRequests, [], 'Changing options must not load the PDF exporter or its assets');
+    assert.equal(previewRequests, 1, 'Changing options must not fetch the all-costs catalog');
     assert.equal(downloads.length, 0, 'Changing options must never generate a download');
 
     const firstDownload = page.waitForEvent('download');
@@ -157,6 +166,47 @@ const file = name => path.join(output, `dot63-estimate-${name}`);
     const long = await readPdf(file('long.pdf'));
     assert(long.pages > 3 && long.text.includes('Selección 65:'));
     assert(long.text.includes('£200.00'));
+
+    // The all-costs document reads a fresh catalog and includes every branch,
+    // even while the current selection has no applicable price.
+    catalog.prices.find(price => price.id === 8).price = 2.75;
+    catalog.prices.find(price => price.id === 8).options = [{days: 7, type: 'amount', value: 6}];
+    const selection = () => page.evaluate(() => ({
+      options: Array.from(document.querySelectorAll('.var-option.is-selected')).map(button => button.dataset.variationId),
+      quantity: document.getElementById('quantity_input').value,
+      total: document.getElementById('bb_total').textContent
+    }));
+    const before = await selection();
+    const allDownload = page.waitForEvent('download');
+    await page.locator('#download_all_costs_pdf').click();
+    const all = await allDownload;
+    assert.equal(all.suggestedFilename(), 'all-costs-PDF-TEST.pdf');
+    await all.saveAs(file('all-costs.pdf'));
+    await page.waitForFunction(() => !document.getElementById('download_all_costs_pdf').disabled);
+    const allCosts = await readPdf(file('all-costs.pdf'));
+    for (const text of ['All product costs', 'Base product', 'Dye sublimation / Flat', 'Dye sublimation / Rolled',
+      'Dye sublimation / Eyelets', 'Screen printing / Découpe spéciale', '10 - 99', '100+', '150+', '£2.50', '£2.75', '£1.25', '£0.50',
+      '10% of subtotal', '7 working days: £6.00 per order', 'No extra charge configured.']) {
+      assert(allCosts.text.includes(text), `Missing complete-catalog PDF text: ${text}`);
+    }
+    assert(!allCosts.text.includes('Estimated total (GBP)'), 'Alternative configurations must not be summed into an order total');
+    assert(allCosts.pages > 1, 'All-costs pagination was not exercised');
+    assert.deepEqual(await selection(), before, 'All-costs export changed the customer selection');
+    assert.equal(previewRequests, 2);
+    rejectNextCatalog = true;
+    await page.locator('#download_all_costs_pdf').click();
+    await page.waitForFunction(() => document.getElementById('estimate_download_status').dataset.tone === 'error');
+    assert.match(await page.locator('#estimate_download_status').innerText(), /product is unavailable/);
+    assert.equal(downloads.length, 4, 'A failed catalog fetch must not download an incomplete PDF');
+    assert(await page.locator('#download_all_costs_pdf').isEnabled());
+    assert(await page.locator('#download_estimate_pdf').isEnabled());
+    const retry = page.waitForEvent('download');
+    await page.locator('#download_all_costs_pdf').click();
+    await (await retry).saveAs(file('all-costs-retry.pdf'));
+    await page.waitForFunction(() => !document.getElementById('download_all_costs_pdf').disabled);
+    assert.equal(downloads.length, 5);
+    assert.deepEqual(await selection(), before);
+    console.log(`PASS: all-costs PDF covers all branches, tiers, mixed delivery charges and fresh prices across ${allCosts.pages} pages; failed reads recover without altering selections.`);
     await page.locator('#quantity_input').fill('150');
     await page.locator('.estimate-download').screenshot({path: file('desktop.png')});
     await page.setViewportSize({width: 390, height: 844});
