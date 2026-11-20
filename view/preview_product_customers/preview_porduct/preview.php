@@ -21,6 +21,8 @@ $moduleFiles = [
   dirname(__DIR__) . '/artwork/artwork.js',
   dirname(__DIR__) . '/prices/prices.js',
   dirname(__DIR__) . '/variations/variations.js',
+  dirname(__DIR__) . '/estimate/estimate.js',
+  dirname(__DIR__) . '/estimate/estimate_pdf.js',
 ];
 
 $cssTime = is_file($cssFile) ? filemtime($cssFile) : '1';
@@ -268,6 +270,15 @@ foreach ($moduleFiles as $moduleFile) {
           <button type="button" id="artwork_remove" class="btn btn-secondary btn-compact" hidden>Remove file</button>
         </div>
       </div>
+    </section>
+    <section class="estimate-download" aria-labelledby="estimate_download_heading">
+      <div>
+        <span class="section-kicker">Your configuration</span>
+        <h2 id="estimate_download_heading">Download your product estimate</h2>
+        <p>Your PDF includes the options, quantity, delivery and costs selected when you click Download PDF.</p>
+        <p id="estimate_download_status" role="status" aria-live="polite" hidden></p>
+      </div>
+      <button type="button" class="btn btn-primary" id="download_estimate_pdf" aria-describedby="estimate_download_status">Download PDF</button>
     </section>
   </div>
 </main>

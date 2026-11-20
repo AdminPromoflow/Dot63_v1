@@ -41,7 +41,9 @@ const [{
   readVariationInput
 }, {
   CustomerAuthModal
-}] = await Promise.all([import(versionedModule("./preview_api.js")), import(versionedModule("./preview_store.js")), import(versionedModule("./preview.js")), import(versionedModule("../images/images.js")), import(versionedModule("../items/items.js")), import(versionedModule("../artwork/artwork.js")), import(versionedModule("../prices/prices.js")), import(versionedModule("../variations/variations.js")), import(versionedModule("./auth.js"))]);
+}, {
+  CustomerEstimate
+}] = await Promise.all([import(versionedModule("./preview_api.js")), import(versionedModule("./preview_store.js")), import(versionedModule("./preview.js")), import(versionedModule("../images/images.js")), import(versionedModule("../items/items.js")), import(versionedModule("../artwork/artwork.js")), import(versionedModule("../prices/prices.js")), import(versionedModule("../variations/variations.js")), import(versionedModule("./auth.js")), import(versionedModule("../estimate/estimate.js"))]);
 
 // [Customer 10.4] Este módulo controla el modal que aparece únicamente cuando el carrito
 // responde con 401/AUTH_REQUIRED. Conserva la selección mientras el cliente se identifica.
@@ -77,6 +79,12 @@ class CustomerPreviewApp {
       preferredOptions: this.variationInput.options,
       renderPath: () => this.renderSelectedPath(),
       onError: message => this.showMessage(message, "error")
+    });
+    this.estimate = new CustomerEstimate({
+      store: this.store,
+      prices: this.prices,
+      variations: this.variations,
+      getSku: () => this.sku
     });
 
     // [Customer 3.3.3] Guardamos una sola referencia a cada elemento importante del DOM.
