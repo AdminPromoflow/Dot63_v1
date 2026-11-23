@@ -42,7 +42,7 @@ function loadAssets() {
   return assetsPromise;
 }
 
-async function createProductPdf(estimate, allCosts = false) {
+async function createProductPdf(estimate, quantityPrices = false) {
   const [JsPDF, regular, bold] = await loadAssets();
   const doc = new JsPDF({unit: "mm", format: "a4", compress: true, putOnlyUsedFonts: true});
   for (const [name, data, weight] of [["Regular", regular, "normal"], ["Bold", bold, "bold"]]) {
@@ -50,8 +50,8 @@ async function createProductPdf(estimate, allCosts = false) {
     doc.addFileToVFS(filename, data);
     doc.addFont(filename, "Estimate", weight);
   }
-  const title = allCosts ? "All product costs" : "Product estimate";
-  doc.setProperties({title: `${title} - ${clean(estimate.product.sku)}`, creator: "Dot63", subject: allCosts ? "All product options, price tiers and delivery charges" : "Selected product options and costs"});
+  const title = quantityPrices ? "Selected quantity prices" : "Product estimate";
+  doc.setProperties({title: `${title} - ${clean(estimate.product.sku)}`, creator: "Dot63", subject: quantityPrices ? "All quantity ranges and unit prices for selected options" : "Selected product options and costs"});
   const left = 18, right = 192, width = right - left, bottom = 273;
   let y = 0;
   const font = (size = 10, bold = false, color = [24, 33, 47]) => {
@@ -93,7 +93,7 @@ async function createProductPdf(estimate, allCosts = false) {
     y += 5;
     paragraph(title, 12, true);
   };
-  const columns = allCosts ? [42, 40, 92] : [40, 66, 34, 34];
+  const columns = quantityPrices ? [87, 87] : [40, 66, 34, 34];
   let headings = ["Option", "Selected value", "Extra / unit", "Extra total"];
   const tableHeader = () => {
     doc.setFillColor(238, 242, 247);
@@ -150,34 +150,26 @@ async function createProductPdf(estimate, allCosts = false) {
   paragraph(`SKU: ${estimate.product.sku}`);
   if (estimate.product.supplier) paragraph(`Supplier: ${estimate.product.supplier}`);
   paragraph(`Prepared: ${new Date(estimate.createdAt).toLocaleString("en-GB")}`);
-  if (allCosts) {
-    paragraph(`${estimate.entries.length} configurations  |  ${estimate.priceCount} quantity tiers`, 11, true);
-    paragraph("Complete product price list, including options that are not selected. Prices are per unit in GBP. Alternative configurations are not added together.", 9);
-    paragraph("Delivery percentages apply to the product and extras subtotal; fixed charges apply to the order. Only delivery times shared by the chosen configuration are available. Free delivery is displayed as 15 working days in the configurator.", 9);
-    const deliveryText = options => options.length ? options.map(option =>
-      `${Number(option.days).toLocaleString("en-GB")} working days: ${option.type === "percentage" ? `${option.value}% of subtotal` : `${money(option.value)} per order`}`
-    ).join("; ") : "No surcharge configured";
-    if (!estimate.entries.length) paragraph("No product options or prices are configured.");
+  if (quantityPrices) {
+    paragraph(`${estimate.priceCount} quantity tiers for your selected configuration`, 11, true);
+    paragraph("All quantity ranges for the options selected at download time. Prices are per unit in GBP.", 9);
+    if (!estimate.entries.length) paragraph("No quantity prices are configured for the selected options.");
     for (const entry of estimate.entries) {
       section(entry.name);
-      paragraph(entry.mode === "variation" ? "Additional cost per unit" : "Base price per unit", 10, true);
-      paragraph(`Option delivery: ${deliveryText(entry.delivery)}`, 9);
       if (!entry.prices.length) {
-        paragraph(entry.mode === "variation" ? "No extra charge configured." : "No separate base price configured.", 9);
+        paragraph(entry.mode === "variation" ? "No extra charge configured." : "No separate quantity price configured.", 9);
         continue;
       }
-      headings = ["Quantity", entry.mode === "variation" ? "Extra / unit" : "Base / unit", "Delivery for this quantity tier"];
+      headings = ["Quantity range", entry.mode === "variation" ? "Extra per unit" : "Base price per unit"];
       ensure(24);
       tableHeader();
       for (const price of entry.prices) {
         const min = Number(price.min).toLocaleString("en-GB");
         const range = Number(price.max) > 0 ? `${min} - ${Number(price.max).toLocaleString("en-GB")}` : `${min}+`;
         const configured = price.configured !== false && price.price != null && Number.isFinite(Number(price.price));
-        optionRow([range, configured ? money(price.price) : "Not configured", deliveryText(price.options || [])]);
+        optionRow([range, configured ? money(price.price) : "Not configured"]);
       }
     }
-    y += 6;
-    paragraph("For a total based on your selected options, quantity and delivery, use Download PDF in the product configurator.", 9);
   } else {
     paragraph(`Quantity: ${estimate.quantity.toLocaleString("en-GB")} units  |  Base unit price: ${money(estimate.basePrice)}`, 11, true);
     section("Selected options");
@@ -206,7 +198,7 @@ async function createProductPdf(estimate, allCosts = false) {
   for (let page = 1; page <= doc.getNumberOfPages(); page++) {
     doc.setPage(page);
     font(8, false, [101, 112, 131]);
-    doc.text(allCosts ? "DOT63  /  All product costs" : "DOT63  /  Product configuration & costs", left, 287);
+    doc.text(quantityPrices ? "DOT63  /  Selected quantity prices" : "DOT63  /  Product configuration & costs", left, 287);
     doc.text(`${page} / ${doc.getNumberOfPages()}`, right, 287, {align: "right"});
   }
   return doc;
@@ -229,5 +221,5 @@ export async function downloadEstimatePdf(estimate) {
 export async function downloadCostCatalogPdf(catalog) {
   const doc = await createCostCatalogPdf(catalog);
   const sku = clean(catalog.product.sku).replace(/[^a-zA-Z0-9_-]/g, "-").slice(0, 80) || "product";
-  await doc.save(`all-costs-${sku}.pdf`, {returnPromise: true});
+  await doc.save(`quantity-prices-${sku}.pdf`, {returnPromise: true});
 }

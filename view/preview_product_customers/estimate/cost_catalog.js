@@ -1,55 +1,50 @@
-// Full public product pricing, independent of the customer's selected branch
-// and quantity. Alternative options are listed, never added into a false total.
-export function buildCostCatalog(payload) {
+// List every quantity tier of the click-time selection, regardless of the
+// current quantity. Never fall back to exporting the entire product catalog.
+export function buildCostCatalog(payload, selection) {
   const catalog = payload?.delivery_catalog;
   if (!payload?.product || !Array.isArray(catalog?.variations) || !Array.isArray(catalog?.prices)) {
-    throw new Error("The complete product costs could not be loaded. Please try again.");
+    throw new Error("The quantity prices could not be loaded. Please try again.");
   }
-  const product = payload.product;
-  const rootId = Number(payload.root_variation_id);
+  const ids = [...new Set((selection?.variationIds || []).map(Number))];
+  if (!ids.length || ids.some(id => !Number.isSafeInteger(id) || id <= 0)) {
+    throw new Error("Please select your product options before downloading quantity prices.");
+  }
+  if (String(payload.product.sku).trim().toLowerCase() !== String(selection.product?.sku).trim().toLowerCase()) {
+    throw new Error("The product has changed. Please reload it before downloading quantity prices.");
+  }
   const variations = new Map(catalog.variations.map(item => [Number(item.id), item]));
-  const children = new Map();
-  for (const item of variations.values()) {
-    const parentId = Number(item.parentId);
-    if (!children.has(parentId)) children.set(parentId, []);
-    children.get(parentId).push(item);
+  if (ids.some(id => !variations.has(id))) {
+    throw new Error("A selected option is no longer available. Please reload the product and select your options again.");
   }
-  const sort = (a, b) => String(a.name).localeCompare(String(b.name), "en") || Number(a.id) - Number(b.id);
-  for (const siblings of children.values()) siblings.sort(sort);
+  const selectedIds = new Set(ids);
   const groupedPrices = new Map();
   for (const price of catalog.prices) {
     const id = Number(price.variationId);
-    if (!variations.has(id)) throw new Error("Some product costs are incomplete. Please reload the product and try again.");
+    if (!selectedIds.has(id)) continue;
     if (!groupedPrices.has(id)) groupedPrices.set(id, []);
-    groupedPrices.get(id).push(price);
+    groupedPrices.get(id).push({id: price.id, min: price.min, max: price.max, price: price.price, configured: price.configured});
   }
-  const entries = [], visited = new Set();
-  const visit = (first, parentPath = []) => {
-    const stack = [{item: first, path: parentPath}];
-    while (stack.length) {
-      const {item, path} = stack.pop();
-      const id = Number(item.id);
-      if (visited.has(id)) continue;
-      visited.add(id);
-      const isRoot = id === rootId;
-      const currentPath = isRoot ? [] : [...path, String(item.name || "Option")];
-      entries.push({
-        id,
-        name: isRoot ? "Base product" : currentPath.join(" / "),
-        mode: item.mode === "variation" ? "variation" : "prices",
-        prices: (groupedPrices.get(id) || []).slice().sort((a, b) => Number(a.min) - Number(b.min) || Number(a.id) - Number(b.id)),
-        delivery: item.options || []
-      });
-      for (const child of (children.get(id) || []).slice().reverse()) {
-        stack.push({item: child, path: currentPath});
-      }
-    }
-  };
-  if (variations.has(rootId)) visit(variations.get(rootId));
-  // Keep standalone or cyclic configurations visible without looping or dropping costs.
-  for (const item of [...variations.values()].sort(sort)) visit(item);
+  // Match the configurator: the last selected base-price source replaces any
+  // inherited base table. Selected extras keep all of their own quantity tiers.
+  const baseId = ids.slice().reverse().find(id => variations.get(id).mode !== "variation" && groupedPrices.get(id)?.length);
+  const selectedOptions = new Map((selection.options || []).map(option => [Number(option.id), option]));
+  const entries = ids.filter(id => id !== selection.rootVariationId || id === baseId || ids.length === 1).map(id => {
+    const variation = variations.get(id);
+    const option = selectedOptions.get(id);
+    const isRoot = id === selection.rootVariationId;
+    const mode = variation.mode === "variation" ? "variation" : "prices";
+    return {
+      id,
+      name: isRoot ? "Base product" : option?.type ? `${option.type}: ${option.name}` : String(option?.name || variation.name || "Option"),
+      mode,
+      prices: (mode === "variation" || id === baseId ? groupedPrices.get(id) || [] : [])
+        .slice().sort((a, b) => Number(a.min) - Number(b.min) || Number(a.id) - Number(b.id))
+    };
+  });
   return structuredClone({
-    product: {name: product.name, sku: product.sku, supplier: product.supplier_name},
-    createdAt: new Date().toISOString(), entries, priceCount: catalog.prices.length
+    product: selection.product,
+    createdAt: selection.createdAt,
+    entries,
+    priceCount: entries.reduce((count, entry) => count + entry.prices.length, 0)
   });
 }

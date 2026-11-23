@@ -28,7 +28,7 @@ const file = name => path.join(output, `dot63-estimate-${name}`);
     const page = await browser.newPage({viewport: {width: 1280, height: 900}});
     page.setDefaultTimeout(10000);
     const errors = [], downloads = [], pdfRequests = [];
-    let previewRequests = 0, rejectNextCatalog = false;
+    let previewRequests = 0, rejectNextCatalog = false, catalogGate = null;
     page.on('pageerror', error => errors.push(error.message));
     page.on('download', download => downloads.push(download));
     const tier = (price_id, price, min_quantity = 10, max_quantity = null) => ({price_id, price, min_quantity, max_quantity});
@@ -69,6 +69,7 @@ const file = name => path.join(output, `dot63-estimate-${name}`);
             rejectNextCatalog = false;
             return route.fulfill({status: 404, contentType: 'application/json', body: JSON.stringify({success: false, error: 'This product is unavailable.'})});
           }
+          if (catalogGate) await catalogGate;
           return reply({success: true, root_variation_id: 1, delivery_catalog: catalog,
             product: {sku: 'PDF-TEST', name: 'Bandera de exposición', supplier_name: 'Test supplier'}});
         }
@@ -109,7 +110,7 @@ const file = name => path.join(output, `dot63-estimate-${name}`);
     await page.locator('input[name="delivery_option"][value="5"]').check();
     assert.equal(await page.locator('#bb_total').textContent(), '£412.50');
     assert.deepEqual(pdfRequests, [], 'Changing options must not load the PDF exporter or its assets');
-    assert.equal(previewRequests, 1, 'Changing options must not fetch the all-costs catalog');
+    assert.equal(previewRequests, 1, 'Changing options must not fetch the quantity-price catalog');
     assert.equal(downloads.length, 0, 'Changing options must never generate a download');
 
     const firstDownload = page.waitForEvent('download');
@@ -167,31 +168,43 @@ const file = name => path.join(output, `dot63-estimate-${name}`);
     assert(long.pages > 3 && long.text.includes('Selección 65:'));
     assert(long.text.includes('£200.00'));
 
-    // The all-costs document reads a fresh catalog and includes every branch,
-    // even while the current selection has no applicable price.
+    // Quantity prices cover all tiers of the click-time selection, even when
+    // the current quantity is outside those ranges and the user changes branches.
     catalog.prices.find(price => price.id === 8).price = 2.75;
+    catalog.prices.find(price => price.id === 8).max = 299;
     catalog.prices.find(price => price.id === 8).options = [{days: 7, type: 'amount', value: 6}];
+    catalog.prices.push({id: 9, variationId: 8, min: 300, max: null, price: 2.25, options: []});
     const selection = () => page.evaluate(() => ({
       options: Array.from(document.querySelectorAll('.var-option.is-selected')).map(button => button.dataset.variationId),
       quantity: document.getElementById('quantity_input').value,
       total: document.getElementById('bb_total').textContent
     }));
-    const before = await selection();
+    assert.equal((await selection()).quantity, '1');
+    let releaseCatalog;
+    catalogGate = new Promise(resolve => { releaseCatalog = resolve; });
     const allDownload = page.waitForEvent('download');
+    const catalogRequest = page.waitForRequest(request => request.url().endsWith('/order/product.php') && request.postDataJSON()?.action === 'get_customer_preview');
     await page.locator('#download_all_costs_pdf').click();
+    await catalogRequest;
+    await select(2);
+    await select(5);
+    await select(7);
+    const afterEdit = await selection();
+    releaseCatalog();
+    catalogGate = null;
     const all = await allDownload;
-    assert.equal(all.suggestedFilename(), 'all-costs-PDF-TEST.pdf');
-    await all.saveAs(file('all-costs.pdf'));
+    assert.equal(all.suggestedFilename(), 'quantity-prices-PDF-TEST.pdf');
+    await all.saveAs(file('quantity-prices.pdf'));
     await page.waitForFunction(() => !document.getElementById('download_all_costs_pdf').disabled);
-    const allCosts = await readPdf(file('all-costs.pdf'));
-    for (const text of ['All product costs', 'Base product', 'Dye sublimation / Flat', 'Dye sublimation / Rolled',
-      'Dye sublimation / Eyelets', 'Screen printing / Découpe spéciale', '10 - 99', '100+', '150+', '£2.50', '£2.75', '£1.25', '£0.50',
-      '10% of subtotal', '7 working days: £6.00 per order', 'No extra charge configured.']) {
-      assert(allCosts.text.includes(text), `Missing complete-catalog PDF text: ${text}`);
+    const quantityPrices = await readPdf(file('quantity-prices.pdf'));
+    for (const text of ['Selected quantity prices', 'Base product', 'Print method: Screen printing', 'Finish: Découpe spéciale',
+      '10 - 99', '100+', '150 - 299', '300+', '£2.50', '£2.75', '£2.25']) {
+      assert(quantityPrices.text.includes(text), `Missing selected quantity-price PDF text: ${text}`);
     }
-    assert(!allCosts.text.includes('Estimated total (GBP)'), 'Alternative configurations must not be summed into an order total');
-    assert(allCosts.pages > 1, 'All-costs pagination was not exercised');
-    assert.deepEqual(await selection(), before, 'All-costs export changed the customer selection');
+    for (const text of ['Dye sublimation', 'Rolled', 'Flat', 'Eyelets', '£1.25', '£0.50', '£6.00', 'Delivery', 'working days', 'Estimated total (GBP)']) {
+      assert(!quantityPrices.text.includes(text), `Unselected or non-quantity cost leaked into the PDF: ${text}`);
+    }
+    assert.deepEqual(await selection(), afterEdit, 'Quantity-price export changed the customer selection');
     assert.equal(previewRequests, 2);
     rejectNextCatalog = true;
     await page.locator('#download_all_costs_pdf').click();
@@ -202,11 +215,14 @@ const file = name => path.join(output, `dot63-estimate-${name}`);
     assert(await page.locator('#download_estimate_pdf').isEnabled());
     const retry = page.waitForEvent('download');
     await page.locator('#download_all_costs_pdf').click();
-    await (await retry).saveAs(file('all-costs-retry.pdf'));
+    await (await retry).saveAs(file('quantity-prices-latest.pdf'));
     await page.waitForFunction(() => !document.getElementById('download_all_costs_pdf').disabled);
     assert.equal(downloads.length, 5);
-    assert.deepEqual(await selection(), before);
-    console.log(`PASS: all-costs PDF covers all branches, tiers, mixed delivery charges and fresh prices across ${allCosts.pages} pages; failed reads recover without altering selections.`);
+    assert.deepEqual(await selection(), afterEdit);
+    const currentPrices = await readPdf(file('quantity-prices-latest.pdf'));
+    for (const text of ['Dye sublimation', 'Rolled', 'Eyelets', '£1.25', '£0.50']) assert(currentPrices.text.includes(text));
+    for (const text of ['Screen printing', 'Découpe spéciale', 'Flat', 'working days']) assert(!currentPrices.text.includes(text));
+    console.log('PASS: quantity-price PDF includes every tier of the click-time selection; excludes other branches and delivery; retries use the latest selection without modifying it.');
     await page.locator('#quantity_input').fill('150');
     await page.locator('.estimate-download').screenshot({path: file('desktop.png')});
     await page.setViewportSize({width: 390, height: 844});

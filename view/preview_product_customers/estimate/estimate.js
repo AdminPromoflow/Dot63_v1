@@ -4,7 +4,7 @@ const { commonDelivery, variationExtras } = await import(new URL(
 
 // Called only by Download PDF. Copy the selection before any asynchronous work,
 // so later clicks in the configurator cannot change a download already requested.
-export function captureSelection(store, variations, sku) {
+export function captureSelection(store, variations, sku, {requirePrice = true} = {}) {
   if (variations.requestControllers.size) {
     throw new Error("The product options are still loading. Please try again once they finish.");
   }
@@ -23,6 +23,7 @@ export function captureSelection(store, variations, sku) {
     priceId: store.selectedPriceId,
     deliveryOption: store.selectedDelivery,
     catalog: store.deliveryCatalog,
+    rootVariationId: Number(store.rootVariation.variation.variation_id),
     variationIds: [...new Set(store.getSelectedVariationIds())],
     options: entries.map(entry => {
       const variation = entry.row.variation;
@@ -36,9 +37,9 @@ export function captureSelection(store, variations, sku) {
     }),
     createdAt: new Date().toISOString()
   });
-  if (!Number.isSafeInteger(snapshot.quantity) || snapshot.quantity <= 0
+  if (requirePrice && (!Number.isSafeInteger(snapshot.quantity) || snapshot.quantity <= 0
       || !Number.isFinite(snapshot.basePrice) || snapshot.basePrice < 0
-      || !Number.isSafeInteger(snapshot.priceId) || snapshot.priceId <= 0) {
+      || !Number.isSafeInteger(snapshot.priceId) || snapshot.priceId <= 0)) {
     throw new Error("Please select a quantity with an available price before downloading the estimate.");
   }
   return snapshot;
@@ -88,7 +89,7 @@ export class CustomerEstimate {
     // No selection-change listeners: neither PDF assets nor documents are
     // generated until the customer explicitly requests this download.
     this.button?.addEventListener("click", () => this.download());
-    this.costButton?.addEventListener("click", () => this.downloadAllCosts());
+    this.costButton?.addEventListener("click", () => this.downloadQuantityPrices());
   }
 
   async download() {
@@ -117,27 +118,26 @@ export class CustomerEstimate {
     }
   }
 
-  async downloadAllCosts() {
+  async downloadQuantityPrices() {
     if (this.pending) return;
     try {
-      const sku = this.store.product?.sku || this.getSku();
-      if (!sku || !this.store.product) throw new Error("Please load a product before downloading its costs.");
+      const snapshot = captureSelection(this.store, this.variations, this.getSku(), {requirePrice: false});
       this.setPending(true, this.costButton);
-      this.showStatus("Preparing all product options, price tiers and delivery charges.");
-      // Read the entire public product catalog only on demand. This does not
-      // traverse or change the customer's currently selected options.
+      this.showStatus("Preparing quantity prices for your selected options.");
+      // Freeze the selected IDs before requesting prices. The current quantity
+      // does not limit a document that lists every tier of this configuration.
       const [{buildCostCatalog}, payload] = await Promise.all([
         import(new URL("./cost_catalog.js" + new URL(import.meta.url).search, import.meta.url)),
         this.prices.makeRequest(this.prices.api.previewUrl, {
-          action: "get_customer_preview", sku
+          action: "get_customer_preview", sku: snapshot.product.sku
         }, {requireSuccess: true})
       ]);
-      const catalog = buildCostCatalog(payload);
+      const catalog = buildCostCatalog(payload, snapshot);
       const {downloadCostCatalogPdf} = await import(new URL(
         "./estimate_pdf.js" + new URL(import.meta.url).search, import.meta.url
       ));
       await downloadCostCatalogPdf(catalog);
-      this.showStatus("Your PDF with all product costs is ready.");
+      this.showStatus("Your PDF with quantity prices for the selected options is ready.");
     } catch (error) {
       this.showStatus(error.message || "The costs PDF could not be downloaded. Please try again.", "error");
     } finally {
@@ -147,7 +147,7 @@ export class CustomerEstimate {
 
   setPending(pending, activeButton = null) {
     this.pending = pending;
-    for (const [button, label] of [[this.button, "Download PDF"], [this.costButton, "All costs PDF"]]) {
+    for (const [button, label] of [[this.button, "Download PDF"], [this.costButton, "Quantity prices PDF"]]) {
       if (!button) continue;
       button.disabled = pending;
       if (pending && button === activeButton) button.setAttribute("aria-busy", "true");
