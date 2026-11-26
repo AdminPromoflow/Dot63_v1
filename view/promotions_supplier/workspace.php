@@ -35,8 +35,8 @@
       <button type="button" id="all-tab" role="tab" aria-selected="false" aria-controls="all-panel" data-promo-tab="all" tabindex="-1">All customers</button>
     </div>
     <section id="customer-panel" class="promotion-card" role="tabpanel" aria-labelledby="customer-tab">
-      <div class="promotion-section-heading"><div><h2>A promotion for each customer</h2><p>Set a code and a percentage discount for each approved customer.</p></div><label class="promotion-search">Search approved customers<input type="search" id="customer-search" placeholder="Name or email"></label></div>
-      <div class="promotion-table-head" aria-hidden="true"><span>Customer</span><span>Promotional code</span><span>Discount %</span><span>Status</span><span></span></div>
+      <div class="promotion-section-heading"><div><h2>A promotion for each customer</h2><p>Set a code with a percentage or fixed amount discount for each approved customer.</p></div><label class="promotion-search">Search approved customers<input type="search" id="customer-search" placeholder="Name or email"></label></div>
+      <div class="promotion-table-head" aria-hidden="true"><span>Customer</span><span>Promotional code</span><span>Discount</span><span>Status</span><span></span></div>
       <div id="promotion-list" class="promotion-list"><p class="promotion-empty">Loading approved customers…</p></div>
       <p id="customer-no-results" class="promotion-empty" hidden>No approved customers match your search.</p>
     </section>
@@ -44,12 +44,13 @@
       <div class="promotion-section-heading"><div><span class="promotion-pill">One code · One discount</span><h2>Give everyone the same offer</h2><p>This code applies to all currently approved customers, including customers approved later.</p></div></div>
       <div class="promotion-all-layout"><form id="all-form" class="promotion-all-form">
         <label>Promotional code<input name="code" required minlength="3" maxlength="50" pattern="[A-Za-z0-9][A-Za-z0-9_-]{2,49}" placeholder="e.g. TOGETHER15" autocomplete="off"></label>
-        <label>Discount (%)<input name="discount_percentage" type="number" required min="0.01" max="100" step="0.01" placeholder="15"></label>
+        <label>Discount type<select name="discount_type"><option value="percentage">Percentage (%)</option><option value="fixed">Fixed amount (£)</option></select></label>
+        <label><span data-discount-label>Discount (%)</span><input name="discount_value" type="number" required min="0.01" max="100" step="0.01" placeholder="15"></label>
         <label class="promotion-toggle"><input name="is_active" type="checkbox" checked> Active</label>
         <button class="promotion-button" type="submit">Save for all customers</button>
       </form><aside class="promotion-all-summary"><span class="promotion-eyebrow">Shared offer</span><strong id="all-preview">0%</strong><p>off this supplier’s products</p><span id="all-audience">No approved customers yet</span><p class="promotion-muted">Customers enter the code in their shopping cart. Only one code can be used per order.</p></aside></div>
       <p id="all-empty" class="promotion-notice" hidden>Approve at least one customer in Promo Flow before creating a shared promotion.</p>
     </section>
-    <p class="promotion-footer">Access is managed by the administrator in Promo Flow. Discounts apply only to this supplier’s products.</p>
+    <p class="promotion-footer">Access is managed by the administrator in Promo Flow. Discounts apply only to this supplier’s products. Fixed amounts are in GBP (£), applied once per order and capped at the eligible subtotal.</p>
   </section>
 </section>

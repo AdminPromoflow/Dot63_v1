@@ -520,6 +520,8 @@ CREATE TABLE IF NOT EXISTS supplier_promotions (
     audience_key INT GENERATED ALWAYS AS (IFNULL(customer_id, 0)) STORED,
     code VARCHAR(50) NOT NULL,
     discount_percentage DECIMAL(5,2) NOT NULL,
+    discount_type ENUM('percentage', 'fixed') NOT NULL DEFAULT 'percentage',
+    discount_value DECIMAL(10,2) NULL,
     is_active TINYINT(1) NOT NULL DEFAULT 1,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     UNIQUE KEY uq_supplier_promotion_audience (supplier_id, audience_key),

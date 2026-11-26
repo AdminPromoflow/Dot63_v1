@@ -6,12 +6,16 @@ o **Promotions** en el menú. Promo Flow: `view/supplier_promotions/index.php`, 
 
 En Promo Flow, seleccionar un supplier y autorizar customers en **Customer access**.
 El supplier solamente ve los customers autorizados en Dot63. En **Promotions**, el
-administrador puede consultar y editar los mismos códigos y porcentajes que el supplier.
+administrador puede consultar y editar los mismos códigos y descuentos que el supplier.
 
-**By customer** guarda un código y un porcentaje por customer. **All customers** guarda
+**By customer** guarda un código y un descuento por customer. Se puede elegir
+**Percentage (%)** o **Fixed amount (£)**. **All customers** guarda
 un código común para todos los customers actualmente autorizados y los que se autoricen
 después. Los códigos no se acumulan: el customer introduce uno en el carrito. Los
 descuentos se calculan en el servidor solamente sobre los productos del supplier.
+El valor fijo está en GBP, igual que el checkout; se aplica una vez por pedido y se
+limita al subtotal elegible del supplier. Admite dos decimales. El porcentaje admite
+valores mayores que 0 y hasta 100. Los códigos existentes conservan su porcentaje.
 Los códigos se pueden desactivar con **Active** y guardar. Retirar un acceso elimina
 el código individual de ese customer y bloquea su uso del código común.
 
@@ -24,13 +28,18 @@ php controller/config/migrations/install_supplier_promotions.php
 ```
 
 También se puede importar únicamente
-`controller/config/migrations/20261126_supplier_promotions.sql` en la base Dot63.
+`controller/config/migrations/20261126_supplier_promotions.sql` y luego
+`controller/config/migrations/20261126_supplier_promotion_amounts.sql` en la base Dot63.
+Si las tablas ya existen, solo hace falta la segunda migración. Esta usa la sintaxis
+de MariaDB disponible en Hostinger y XAMPP.
 La migración es aditiva y repetible; no concede accesos ni modifica los customers.
 No importar `mySQL.sql` en una base existente: ese archivo es el esquema de instalación completa.
 
 Ambos proyectos deben estar en el mismo servidor. Promo Flow reutiliza el modelo,
-la configuración MySQL y la vista compartida de Dot63. Busca el directorio hermano
-`Dot63_v1` o `dot63`. Si la ubicación es diferente, configurar:
+la configuración MySQL y la vista compartida de Dot63. Detecta `dot63` o `Dot63_v1`
+dentro del directorio de Promo Flow (por ejemplo, `public_html/dot63` en Hostinger),
+así como los directorios hermanos `Dot63_v1` o `dot63` usados en XAMPP.
+Si la ubicación es diferente, configurar:
 
 - `DOT63_APP_ROOT`: ruta absoluta del directorio de Dot63.
 - `DOT63_ASSET_BASE`: prefijo público de Dot63, por ejemplo `/dot63`.

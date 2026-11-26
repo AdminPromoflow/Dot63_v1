@@ -27,6 +27,8 @@ try {
     $database = new Database(); $pdo = $database->getConnection();
     $pdo->exec(file_get_contents($root . '/controller/config/mySQL.sql'));
     $pdo->exec(file_get_contents($root . '/controller/config/migrations/20261126_supplier_promotions.sql'));
+    // Exercise an upgrade from the deployed percentage-only schema.
+    $pdo->exec('ALTER TABLE supplier_promotions DROP COLUMN discount_type, DROP COLUMN discount_value');
     $adminDb->exec("CREATE TABLE `$flowDb`.Users (idUser INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(50), email VARCHAR(100), role VARCHAR(50), password TEXT, imageURL TEXT);
         INSERT INTO `$flowDb`.Users (name,email,role) VALUES ('Admin','admin@example.test','Admin'),('Staff','staff@example.test','.63')");
     $pdo->exec("INSERT INTO suppliers (company_name,email) VALUES ('Northwind Studio','supplier@example.test'),('Coastal Print','other@example.test');
@@ -36,10 +38,14 @@ try {
         INSERT INTO jobs (status,notes,quantity,subtotal) VALUES ('cart','Customer session: amelia@example.test.',1,100),('cart','Customer session: amelia@example.test.',1,200);
         INSERT INTO job_details (job_id,variation_id) VALUES (1,1),(1,3),(2,2);
         INSERT INTO addresses (first_name,last_name,customer_id) VALUES ('Amelia','Carter',1)");
+    $pdo->exec("INSERT INTO supplier_promotions (supplier_id,customer_id,code,discount_percentage) VALUES (1,1,'EXISTING8',8)");
+    for ($i=0; $i<2; $i++) $pdo->exec(file_get_contents($root . '/controller/config/migrations/20261126_supplier_promotion_amounts.sql'));
     $model = new SupplierPromotions($pdo);
     $individual = ['scope'=>'customer','customer_id'=>1,'code'=>'amelia10','discount_percentage'=>'10','is_active'=>true];
     promoReject(fn()=>$model->save(1,$individual),403);
     $model->setAccess(1,1,true,'admin@example.test');
+    promoCheck($model->dashboard(1)['customers'][0]['discount_type']==='percentage' && (float)$model->dashboard(1)['customers'][0]['discount_value']===8.0,'Upgrade changed an existing percentage.');
+    promoCheck((float)$model->forCart('EXISTING8','amelia@example.test',[1,2])['discount_value']===8.0,'Existing percentage code stopped working.');
     $model->save(1,$individual);
     promoCheck($model->dashboard(1)['customers'][0]['code']==='AMELIA10','Code was not normalized.');
     promoCheck(count($model->dashboard(1)['customers'])===1 && !$model->dashboard(2)['customers'],'Customer authorization leaked.');
@@ -71,6 +77,32 @@ try {
     $payments = new CheckoutPayments($database,$stripe);
     $payment = $payments->preparePayment(1,'amelia@example.test',1,'AMELIA10');
     promoCheck($payment['amount']===29000 && (float)$payment['discount']===10.0,'Checkout charged an incorrect amount.');
+    $fixed = array_merge($individual, ['discount_type'=>'fixed','discount_value'=>'12.34']);
+    foreach (['0','-1','1.001','1e2','100000000',[],true] as $value) promoReject(fn()=>$model->save(1,array_merge($fixed,['discount_value'=>$value])),422);
+    promoReject(fn()=>$model->save(1,array_merge($fixed,['discount_type'=>'invalid'])),422);
+    promoReject(fn()=>$model->save(1,array_merge($fixed,['discount_type'=>'percentage','discount_value'=>'100.01'])),422);
+    $model->save(1,$fixed);
+    promoCheck($model->dashboard(1)['customers'][0]['discount_type']==='fixed' && (float)$model->dashboard(1)['customers'][0]['discount_value']===12.34,'Fixed amount did not persist.');
+    promoCheck((float)$jobs->validatePromotion('AMELIA10','amelia@example.test')['discount_value']===12.34,'Cart miscalculated fixed discount with duplicate job details.');
+    $payment=$payments->preparePayment(1,'amelia@example.test',1,'AMELIA10');
+    promoCheck($payment['amount']===28766 && (float)$payment['discount']===12.34,'Fixed discount checkout rounding failed.');
+    $model->save(1,array_merge($fixed,['discount_value'=>'125.50']));
+    promoCheck((float)$model->forCart('AMELIA10','amelia@example.test',[1,2])['discount_value']===100.0,'Fixed discount spilled into another supplier subtotal.');
+    $payment=$payments->preparePayment(1,'amelia@example.test',1,'AMELIA10');
+    promoCheck($payment['amount']===20000 && (float)$payment['discount']===100.0,'Checkout did not cap fixed discount to eligible products.');
+    promoReject(fn()=>$model->forCart('AMELIA10','daniel@example.test',[1,2]),422);
+    promoReject(fn()=>$model->forCart('AMELIA10','amelia@example.test',[2]),422);
+    $fixedAll=array_merge($all,['discount_type'=>'fixed','discount_value'=>'25.50']);
+    $model->save(1,$fixedAll);
+    promoCheck((float)$model->forCart('EVERYONE15','daniel@example.test',[1,2])['discount_value']===25.5,'All fixed offer was not shared.');
+    $model->setAccess(1,3,true,'admin@example.test');
+    promoCheck((float)$model->forCart('EVERYONE15','olivia@example.test',[1,2])['discount_value']===25.5,'All fixed offer did not include a later approval.');
+    $model->setAccess(1,3,false,'admin@example.test');
+    $model->save(1,array_merge($fixedAll,['is_active'=>false]));
+    promoReject(fn()=>$model->forCart('EVERYONE15','amelia@example.test',[1]),422);
+    $model->save(1,$all);
+    $model->save(1,$individual);
+    promoCheck((float)$model->forCart('AMELIA10','amelia@example.test',[1,2])['discount_value']===10.0,'Switching back to percentage retained the fixed amount.');
     $model->setAccess(1,1,false,'admin@example.test');
     promoCheck(!$model->dashboard(1)['customers'] || count($model->dashboard(1)['customers'])===1,'Revoked customer remained visible.');
     promoReject(fn()=>$model->forCart('EVERYONE15','amelia@example.test',[1]),422);
@@ -90,7 +122,7 @@ try {
         $sessions[$role]='promo'.$role.$suffix;
         session_id($sessions[$role]); session_start(); $sessions[$role]=session_id(); $_SESSION=$values+['dot63_csrf_token'=>$csrf,'promotion_access_csrf'=>$csrf]; session_write_close();
     }
-    echo "PASS model/cart/checkout: scoped customers, mixed suppliers, percentage validation, duplicate codes, All, future approvals, disabled codes, revocation and legacy codes.\n";
+    echo "PASS model/cart/checkout: schema upgrade, percentage and fixed discounts, rounding, supplier caps, scoped customers, validation, All, future approvals, revocation and legacy codes.\n";
     $router = $temp.'/router.php';
     file_put_contents($router, '<?php
 $path=parse_url($_SERVER["REQUEST_URI"],PHP_URL_PATH);
@@ -138,6 +170,12 @@ return false;');
     promoCheck((float)$request(false,'supplier',['action'=>'list'])[1]['customers'][0]['discount_percentage']===12.5,'Admin edits did not appear in Dot63.');
     promoCheck($request(false,'supplier',['action'=>'save','supplier_id'=>2]+array_merge($individual,['discount_percentage'=>'10']))[0]===200,'Supplier save failed.');
     promoCheck($model->dashboard(2)['customers'][0]['code']===null,'Supplier changed another supplier via supplied ID.');
+    promoCheck($request(true,'admin',['action'=>'save_promotion','supplier_id'=>1]+$fixed)[0]===200,'Admin fixed promotion editing failed.');
+    $shared=$request(false,'supplier',['action'=>'list'])[1]['customers'][0];
+    promoCheck($shared['discount_type']==='fixed' && (float)$shared['discount_value']===12.34,'Admin fixed discount did not reach Dot63.');
+    promoCheck($request(false,'supplier',['action'=>'save']+$fixedAll)[0]===200,'Supplier All fixed save failed.');
+    $shared=$request(true,'admin',['action'=>'list','supplier_id'=>1])[1]['promotions']['all'];
+    promoCheck($shared['discount_type']==='fixed' && (float)$shared['discount_value']===25.5,'Supplier All fixed discount did not reach Promo Flow.');
     $adminDb->exec("UPDATE `$flowDb`.Users SET role='.63' WHERE email='admin@example.test'");
     promoCheck($request(true,'admin',['action'=>'suppliers'])[0]===403,'Stale session retained administrator access.');
     $adminDb->exec("UPDATE `$flowDb`.Users SET role='Admin' WHERE email='admin@example.test'");

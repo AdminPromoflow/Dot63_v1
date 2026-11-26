@@ -162,7 +162,7 @@
   color:var(--promo-muted)}
 .promotion-table-head,.promotion-row {
   display:grid;
-  grid-template-columns:minmax(170px,1.5fr) minmax(150px,1.15fr) 100px 88px 76px;
+  grid-template-columns:minmax(150px,1.35fr) minmax(130px,1fr) minmax(175px,1.1fr) 78px 70px;
   align-items:center;
   gap:14px}
 .promotion-table-head {
@@ -178,6 +178,10 @@
   border-bottom:1px solid var(--promo-border)}
 .promotion-row:last-child {
   border-bottom:0}
+.promotion-discount {
+  display:grid;
+  gap:8px;
+  min-width:0}
 .promotion-person {
   display:flex;
   align-items:center;
@@ -250,7 +254,8 @@
   background:var(--promo-soft);
   border:1px solid var(--promo-border)}
 .promotion-all-summary>strong {
-  font-size:56px;
+  font-size:clamp(28px,4vw,56px);
+  overflow-wrap:anywhere;
   line-height:1.4;
   display:block;
   letter-spacing:-2px}
@@ -324,7 +329,7 @@
   .promotion-workspace[data-admin=true] .promotion-table-head {
   display:none}
 .promotion-workspace[data-admin=true] .promotion-row {
-  grid-template-columns:minmax(120px,1fr) 100px 88px}
+  grid-template-columns:minmax(120px,1fr) minmax(175px,1fr)}
 .promotion-workspace[data-admin=true] .promotion-row>.promotion-person {
   grid-column:1/-1}
 .promotion-workspace[data-admin=true] .promotion-row label>span.field-label {
@@ -369,10 +374,12 @@
 .promotion-table-head {
   display:none}
 .promotion-row,.promotion-workspace[data-admin=true] .promotion-row {
-  grid-template-columns:minmax(120px,1fr) 100px;
+  grid-template-columns:repeat(2,minmax(0,1fr));
   gap:14px 12px;
   padding:20px 4px}
 .promotion-row>.promotion-person {
+  grid-column:1/-1}
+.promotion-row>.promotion-discount,.promotion-row>label:not(.promotion-toggle) {
   grid-column:1/-1}
 .promotion-row label>span.field-label {
   position:static;

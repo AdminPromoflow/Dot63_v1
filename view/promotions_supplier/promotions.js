@@ -6,6 +6,8 @@
     if (window.matchMedia('(max-width: 900px)').matches) document.getElementById('sidebar-close')?.click();
   });
   const el = id => document.getElementById(id);
+  const money = new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP' });
+  const discountText = (type, value) => type === 'fixed' ? money.format(Number(value) || 0) : `${Number(value) || 0}%`;
   const state = { customers: [], all: null, access: [], supplierId: '', busy: false, ready: false };
   const node = (tag, text, className) => {
     const item = document.createElement(tag);
@@ -32,8 +34,8 @@
     root.setAttribute('aria-busy', String(busy));
     root.querySelectorAll('input, select, button').forEach(control => { control.disabled = busy; });
     if (!busy) {
-      el('all-form').querySelectorAll('input, button').forEach(control => { control.disabled = !state.ready || !state.customers.length; });
-      root.querySelectorAll('.promotion-row input, .promotion-row button, .access-row input').forEach(control => { control.disabled = !state.ready; });
+      el('all-form').querySelectorAll('input, select, button').forEach(control => { control.disabled = !state.ready || !state.customers.length; });
+      root.querySelectorAll('.promotion-row input, .promotion-row select, .promotion-row button, .access-row input').forEach(control => { control.disabled = !state.ready; });
     }
   }
   function person(customer) {
@@ -62,6 +64,31 @@
     wrapper.append(input, node('span', label));
     return wrapper;
   }
+  function updateDiscount(form) {
+    const fixed = form.elements.discount_type.value === 'fixed';
+    const label = fixed ? 'Discount (£)' : 'Discount (%)';
+    form.querySelector('[data-discount-label]').textContent = label;
+    const input = form.elements.discount_value;
+    input.max = fixed ? '99999999.99' : '100';
+    input.setAttribute('aria-label', form.dataset.customerId ? `${label} for customer ${form.dataset.customerId}` : label);
+  }
+  function discountFields(customer) {
+    const holder = node('div', undefined, 'promotion-discount');
+    const wrapper = node('label');
+    wrapper.append(node('span', 'Discount type', 'field-label'));
+    const select = node('select');
+    select.name = 'discount_type';
+    select.setAttribute('aria-label', `Discount type for customer ${customer.customer_id}`);
+    [['percentage', 'Percentage (%)'], ['fixed', 'Fixed amount (£)']].forEach(([value, label]) => {
+      const option = node('option', label); option.value = value; select.append(option);
+    });
+    select.value = customer.discount_type || 'percentage';
+    wrapper.append(select);
+    const amount = field('Discount (%)', 'discount_value', 'number', customer.discount_value ?? customer.discount_percentage, customer.customer_id);
+    amount.querySelector('span').dataset.discountLabel = '';
+    holder.append(wrapper, amount);
+    return holder;
+  }
   function accept(result) {
     const data = admin ? result.promotions : result;
     state.customers = data.customers;
@@ -73,7 +100,7 @@
   function stats() {
     el('approved-count').textContent = String(state.customers.length);
     el('individual-count').textContent = String(state.customers.filter(c => c.code && Number(c.is_active)).length);
-    el('all-discount').textContent = state.all && Number(state.all.is_active) ? `${Number(state.all.discount_percentage)}%` : 'Off';
+    el('all-discount').textContent = state.all && Number(state.all.is_active) ? discountText(state.all.discount_type, state.all.discount_value ?? state.all.discount_percentage) : 'Off';
     el('all-audience').textContent = `${state.customers.length} approved customer${state.customers.length === 1 ? '' : 's'}`;
     el('all-empty').hidden = state.customers.length > 0;
   }
@@ -86,18 +113,21 @@
       form.dataset.search = `${customer.name || ''} ${customer.email || ''}`.toLowerCase();
       form.dataset.customerId = customer.customer_id;
       form.append(person(customer), field('Promotional code', 'code', 'text', customer.code, customer.customer_id),
-        field('Discount (%)', 'discount_percentage', 'number', customer.discount_percentage, customer.customer_id),
+        discountFields(customer),
         toggle('Active', customer.code ? Boolean(Number(customer.is_active)) : true));
       const save = node('button', 'Save', 'promotion-button');
       save.type = 'submit';
       save.setAttribute('aria-label', `Save promotion for ${customer.name || customer.email || 'customer'}`);
       form.append(save);
+      updateDiscount(form);
+      form.elements.discount_type.addEventListener('change', () => updateDiscount(form));
       form.addEventListener('submit', event => { event.preventDefault(); savePromotion(form, customer.customer_id); });
       list.append(form);
     });
     const form = el('all-form');
     form.elements.code.value = state.all?.code || '';
-    form.elements.discount_percentage.value = state.all?.discount_percentage || '';
+    form.elements.discount_type.value = state.all?.discount_type || 'percentage';
+    form.elements.discount_value.value = state.all?.discount_value ?? state.all?.discount_percentage ?? '';
     form.elements.is_active.checked = state.all ? Boolean(Number(state.all.is_active)) : true;
     preview();
     if (admin) renderAccess();
@@ -107,7 +137,8 @@
     if (state.busy || !form.reportValidity()) return;
     const data = {
       scope: customerId === null ? 'all' : 'customer', customer_id: customerId,
-      code: form.elements.code.value, discount_percentage: form.elements.discount_percentage.value,
+      code: form.elements.code.value, discount_type: form.elements.discount_type.value,
+      discount_value: form.elements.discount_value.value,
       is_active: form.elements.is_active.checked
     };
     lock(true); feedback('Saving promotion…');
@@ -151,7 +182,11 @@
     rows.forEach(row => { row.hidden = !row.dataset.search.includes(query); });
     el(`${type}-no-results`).hidden = !rows.length || rows.some(row => !row.hidden);
   }
-  function preview() { el('all-preview').textContent = `${Number(el('all-form').elements.discount_percentage.value) || 0}%`; }
+  function preview() {
+    const form = el('all-form');
+    updateDiscount(form);
+    el('all-preview').textContent = discountText(form.elements.discount_type.value, form.elements.discount_value.value);
+  }
   async function load(initial = false) {
     if (state.busy) return;
     state.ready = false;
@@ -208,7 +243,8 @@
   el('access-search')?.addEventListener('input', () => filter('access'));
   el('promotion-supplier')?.addEventListener('change', event => { state.supplierId = event.target.value; load(); });
   el('all-form').addEventListener('submit', event => { event.preventDefault(); savePromotion(event.target); });
-  el('all-form').elements.discount_percentage.addEventListener('input', preview);
+  el('all-form').elements.discount_value.addEventListener('input', preview);
+  el('all-form').elements.discount_type.addEventListener('change', preview);
   el('promotion-refresh').addEventListener('click', () => load());
   load(true);
 })();

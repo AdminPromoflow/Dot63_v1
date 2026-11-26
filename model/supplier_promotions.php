@@ -25,13 +25,16 @@ final class SupplierPromotions
 
     public function dashboard(int $supplierId): array
     {
-        $q = $this->pdo->prepare('SELECT c.customer_id, c.name, c.email, p.code, p.discount_percentage, p.is_active
+        $q = $this->pdo->prepare('SELECT c.customer_id, c.name, c.email, p.code, p.discount_percentage,
+            p.discount_type, COALESCE(p.discount_value, p.discount_percentage) AS discount_value, p.is_active
             FROM supplier_customer_access a JOIN customers c ON c.customer_id = a.customer_id
             LEFT JOIN supplier_promotions p ON p.supplier_id = a.supplier_id AND p.customer_id = c.customer_id
             WHERE a.supplier_id = ? ORDER BY c.name, c.customer_id');
         $q->execute([$supplierId]);
         $customers = $q->fetchAll(PDO::FETCH_ASSOC);
-        $q = $this->pdo->prepare('SELECT code, discount_percentage, is_active FROM supplier_promotions WHERE supplier_id = ? AND customer_id IS NULL');
+        $q = $this->pdo->prepare('SELECT code, discount_percentage, discount_type,
+            COALESCE(discount_value, discount_percentage) AS discount_value, is_active
+            FROM supplier_promotions WHERE supplier_id = ? AND customer_id IS NULL');
         $q->execute([$supplierId]);
         return ['customers' => $customers, 'all' => $q->fetch(PDO::FETCH_ASSOC) ?: null];
     }
@@ -82,9 +85,16 @@ final class SupplierPromotions
         $customerId = $input['scope'] === 'all' ? null : self::id($input['customer_id'] ?? null);
         $code = is_string($input['code'] ?? null) ? strtoupper(trim($input['code'])) : '';
         if (!preg_match('/^[A-Z0-9][A-Z0-9_-]{2,49}$/D', $code)) throw new InvalidArgumentException('Use 3–50 letters, numbers, hyphens or underscores for the code.', 422);
-        $discount = $input['discount_percentage'] ?? null;
-        if ((!is_string($discount) && !is_int($discount) && !is_float($discount)) || !preg_match('/^\d{1,3}(\.\d{1,2})?$/D', (string)$discount)
-            || (float)$discount <= 0 || (float)$discount > 100) throw new InvalidArgumentException('Enter a discount greater than 0 and up to 100%, with at most two decimal places.', 422);
+        $type = $input['discount_type'] ?? 'percentage';
+        if (!in_array($type, ['percentage', 'fixed'], true)) throw new InvalidArgumentException('Choose a percentage or fixed amount discount.', 422);
+        // Accept older percentage-only clients while the shared assets refresh.
+        $discount = $input['discount_value'] ?? ($type === 'percentage' ? ($input['discount_percentage'] ?? null) : null);
+        $maximum = $type === 'percentage' ? 100 : 99999999.99;
+        if ((!is_string($discount) && !is_int($discount) && !is_float($discount)) || !preg_match('/^\d{1,8}(\.\d{1,2})?$/D', (string)$discount)
+            || (float)$discount <= 0 || (float)$discount > $maximum) throw new InvalidArgumentException($type === 'percentage'
+                ? 'Enter a discount greater than 0 and up to 100%, with at most two decimal places.'
+                : 'Enter a fixed discount from £0.01 to £99,999,999.99, with at most two decimal places.', 422);
+        $percentage = $type === 'percentage' ? $discount : 0;
         if (!is_bool($input['is_active'] ?? null)) throw new InvalidArgumentException('Choose an active status.', 422);
         $this->pdo->beginTransaction();
         try {
@@ -99,11 +109,11 @@ final class SupplierPromotions
             $q->execute([$supplierId, $customerId]);
             $id = $q->fetchColumn();
             if ($id) {
-                $q = $this->pdo->prepare('UPDATE supplier_promotions SET code = ?, discount_percentage = ?, is_active = ? WHERE promotion_id = ? AND supplier_id = ?');
-                $q->execute([$code, $discount, (int)$input['is_active'], $id, $supplierId]);
+                $q = $this->pdo->prepare('UPDATE supplier_promotions SET code = ?, discount_percentage = ?, discount_type = ?, discount_value = ?, is_active = ? WHERE promotion_id = ? AND supplier_id = ?');
+                $q->execute([$code, $percentage, $type, $discount, (int)$input['is_active'], $id, $supplierId]);
             } else {
-                $q = $this->pdo->prepare('INSERT INTO supplier_promotions (supplier_id, customer_id, code, discount_percentage, is_active) VALUES (?, ?, ?, ?, ?)');
-                $q->execute([$supplierId, $customerId, $code, $discount, (int)$input['is_active']]);
+                $q = $this->pdo->prepare('INSERT INTO supplier_promotions (supplier_id, customer_id, code, discount_percentage, discount_type, discount_value, is_active) VALUES (?, ?, ?, ?, ?, ?, ?)');
+                $q->execute([$supplierId, $customerId, $code, $percentage, $type, $discount, (int)$input['is_active']]);
             }
             $this->pdo->commit();
         } catch (Throwable $e) {
@@ -142,7 +152,12 @@ final class SupplierPromotions
         $pence = 0;
         foreach ($q->fetchAll(PDO::FETCH_COLUMN) as $amount) $pence += max(0, (int)round((float)$amount * 100));
         if ($pence <= 0) $invalid();
-        return ['discount_type' => 'fixed', 'discount_value' => round($pence * (float)$promotion['discount_percentage'] / 100) / 100,
-            'message' => $promotion['discount_percentage'] . '% applied to this supplier’s products.'];
+        $type = $promotion['discount_type'] ?? 'percentage';
+        $value = (float)($promotion['discount_value'] ?? $promotion['discount_percentage']);
+        if (!in_array($type, ['percentage', 'fixed'], true) || !is_finite($value) || $value <= 0 || ($type === 'percentage' && $value > 100)) $invalid();
+        // A fixed offer is applied once, capped at this supplier's eligible subtotal.
+        $discountPence = min($pence, (int)round($type === 'fixed' ? $value * 100 : $pence * $value / 100));
+        return ['discount_type' => 'fixed', 'discount_value' => $discountPence / 100.0,
+            'message' => ($type === 'fixed' ? '£' . number_format($discountPence / 100, 2) : $value . '%') . ' applied to this supplier’s products.'];
     }
 }
