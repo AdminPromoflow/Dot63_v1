@@ -22,6 +22,7 @@ $jsTime = filemtime('../../view/global/menu_supplier/menu_general.js');   // eje
     <ul class="nav-list">
       <li><a href="../../view/dashboard_supplier/index.php">Dashboard</a></li>
       <li><a href="../../view/products_supplier/index.php">Products</a></li>
+      <li><a href="../../view/promotions_supplier/index.php">Promotions</a></li>
       <li><button class="cta" id="logout" type="button">Log out</button></li>
     </ul>
   </nav>

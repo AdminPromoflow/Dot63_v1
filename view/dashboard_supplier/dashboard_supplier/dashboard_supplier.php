@@ -99,7 +99,7 @@ $jsTime  = filemtime('../../view/dashboard_supplier/dashboard_supplier/dashboard
 
       <div class="quick-links">
         <a id="open-supplier-dashboard" class="btn btn-block" href="../../view/supplier_profile/index.php">Supplier Profile</a>
-        <a class="btn btn-block" href="#">Manage Promotions</a>
+        <a class="btn btn-block" href="../../view/promotions_supplier/index.php">Manage Promotions</a>
         <a class="btn btn-block" href="#">Download Reports</a>
       </div>
     </aside>

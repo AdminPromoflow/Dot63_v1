@@ -147,6 +147,7 @@ class ShoppingCart {
       if (unitPrice) unitPrice.textContent = `${this.formatCurrency(data.price_per_unit)} each`;
       this.updateItemTotal(item);
       this.calculateTotals();
+      if (this.promoCode) await this.applyPromoCode();
       return true;
     } catch (error) {
       input.value = String(savedQuantity);
@@ -271,6 +272,7 @@ class ShoppingCart {
       item.remove();
       this.calculateTotals();
       this.updateCartState();
+      if (this.promoCode) await this.applyPromoCode();
       this.showToast("Product removed from your shopping cart.");
       return true;
     } catch (error) {

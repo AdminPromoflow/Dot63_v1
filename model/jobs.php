@@ -1,6 +1,7 @@
 <?php
 
 require_once __DIR__ . '/../controller/security/uploads.php';
+require_once __DIR__ . '/supplier_promotions.php';
 
 class Jobs
 {
@@ -409,7 +410,7 @@ class Jobs
                 return $this->failure('Your shopping cart is empty.', 422);
             }
 
-            $promotion = $this->getApplicablePromotion($pdo, $code, $jobIds);
+            $promotion = $this->getApplicablePromotion($pdo, $code, $jobIds, $customerEmail);
             if (!$promotion) {
                 return $this->failure('This promotional code is not valid for your cart.', 422);
             }
@@ -443,7 +444,7 @@ class Jobs
 
             $promotionCode = strtoupper(trim($promotionCode));
             if ($promotionCode !== '') {
-                $promotion = $this->getApplicablePromotion($pdo, $promotionCode, $jobIds);
+                $promotion = $this->getApplicablePromotion($pdo, $promotionCode, $jobIds, $customerEmail);
                 if (!$promotion) {
                     return $this->failure('The promotional code is no longer valid.', 422);
                 }
@@ -623,8 +624,15 @@ class Jobs
         ];
     }
 
-    private function getApplicablePromotion(PDO $pdo, string $code, array $jobIds): ?array
+    private function getApplicablePromotion(PDO $pdo, string $code, array $jobIds, string $customerEmail): ?array
     {
+        try {
+            $supplierPromotion = (new SupplierPromotions($pdo))->forCart($code, $customerEmail, $jobIds);
+            if ($supplierPromotion !== null) return $supplierPromotion;
+        } catch (RuntimeException $e) {
+            if ($e->getCode() === 422) return null;
+            throw $e;
+        }
         $placeholders = implode(',', array_fill(0, count($jobIds), '?'));
         $statement = $pdo->prepare("
             SELECT promotion_id, discount_type, discount_value

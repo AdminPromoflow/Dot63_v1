@@ -13,11 +13,20 @@ const file = name => path.join(output, `dot63-estimate-${name}`);
   const {getDocument} = await import(pathToFileURL(require.resolve('pdfjs-dist/legacy/build/pdf.mjs')).href);
   const readPdf = async filename => {
     const pdf = await getDocument({data: new Uint8Array(fs.readFileSync(filename)), useSystemFonts: true}).promise;
-    const text = [];
+    const text = [], pageSizes = [], clippedText = [];
     for (let page = 1; page <= pdf.numPages; page++) {
-      text.push((await (await pdf.getPage(page)).getTextContent()).items.map(item => item.str).join(' '));
+      const pdfPage = await pdf.getPage(page);
+      const {width, height} = pdfPage.getViewport({scale: 1});
+      pageSizes.push({width, height});
+      const {items} = await pdfPage.getTextContent();
+      text.push(items.map(item => item.str).join(' '));
+      for (const item of items) {
+        if (!item.str.trim()) continue;
+        const x = item.transform[4], y = item.transform[5];
+        if (x < 12 || y < 12 || x + item.width > width - 12 || y + item.height > height - 12) clippedText.push(item.str);
+      }
     }
-    const result = {pages: pdf.numPages, text: text.join('\n')};
+    const result = {pages: pdf.numPages, text: text.join('\n'), pageSizes, clippedText};
     await pdf.destroy();
     return result;
   };
@@ -197,6 +206,9 @@ const file = name => path.join(output, `dot63-estimate-${name}`);
     await all.saveAs(file('quantity-prices.pdf'));
     await page.waitForFunction(() => !document.getElementById('download_all_costs_pdf').disabled);
     const quantityPrices = await readPdf(file('quantity-prices.pdf'));
+    assert.equal(quantityPrices.pages, 1, 'The complete quantity table must fit on one sheet');
+    assert.deepEqual(quantityPrices.clippedText, [], 'Quantity table text must stay inside the page margins');
+    assert(Math.abs(quantityPrices.pageSizes[0].height - 841.89) < 1, 'Ordinary reports should retain A4 paper');
     for (const text of ['Selected quantity prices', 'Base product', 'Print method: Screen printing', 'Finish: Découpe spéciale',
       '10 - 99', '100+', '150 - 299', '300+', '£2.50', '£2.75', '£2.25']) {
       assert(quantityPrices.text.includes(text), `Missing selected quantity-price PDF text: ${text}`);
@@ -220,9 +232,33 @@ const file = name => path.join(output, `dot63-estimate-${name}`);
     assert.equal(downloads.length, 5);
     assert.deepEqual(await selection(), afterEdit);
     const currentPrices = await readPdf(file('quantity-prices-latest.pdf'));
+    assert.equal(currentPrices.pages, 1);
+    assert.deepEqual(currentPrices.clippedText, []);
     for (const text of ['Dye sublimation', 'Rolled', 'Eyelets', '£1.25', '£0.50']) assert(currentPrices.text.includes(text));
     for (const text of ['Screen printing', 'Découpe spéciale', 'Flat', 'working days']) assert(!currentPrices.text.includes(text));
     console.log('PASS: quantity-price PDF includes every tier of the click-time selection; excludes other branches and delivery; retries use the latest selection without modifying it.');
+    const densePdf = await page.evaluate(async () => {
+      const {createCostCatalogPdf} = await import('/view/preview_product_customers/estimate/estimate_pdf.js');
+      const doc = await createCostCatalogPdf({product: {name: 'Selected configurations with extended quantity pricing', sku: 'DENSE-TEST', supplier: 'Print supplier'},
+        createdAt: new Date().toISOString(), priceCount: 40,
+        entries: Array.from({length: 10}, (_, index) => ({
+          id: index + 1, name: `Selected option ${index + 1}: Découpe spéciale with a long description that must remain readable inside the table`,
+          mode: index ? 'variation' : 'prices',
+          prices: Array.from({length: 4}, (_, tier) => ({id: index * 4 + tier, min: tier * 100 + 10, max: tier === 3 ? null : (tier + 1) * 100 + 9,
+            price: index * 10 + tier + .99, configured: true}))
+        }))});
+      return Array.from(new Uint8Array(doc.output('arraybuffer')));
+    });
+    fs.writeFileSync(file('quantity-prices-dense.pdf'), Buffer.from(densePdf));
+    const dense = await readPdf(file('quantity-prices-dense.pdf'));
+    assert.equal(dense.pages, 1, 'A dense table must stay on a single sheet');
+    assert.deepEqual(dense.clippedText, [], 'Dense table labels and prices must not be cropped');
+    for (let index = 1; index <= 10; index++) assert(dense.text.includes(`Selected option ${index}:`));
+    for (let index = 0; index < 10; index++) {
+      for (let tier = 0; tier < 4; tier++) assert(dense.text.includes(`£${(index * 10 + tier + .99).toFixed(2)}`));
+    }
+    assert.equal((dense.text.replace(/\s+/g, ' ').match(/Selected option Quantity range Unit price \(GBP\)/g) || []).length, 1, 'Use a single table header');
+    console.log('PASS: one-sheet quantity tables, every row retained, long labels wrapped and no text outside page margins.');
     await page.locator('#quantity_input').fill('150');
     await page.locator('.estimate-download').screenshot({path: file('desktop.png')});
     await page.setViewportSize({width: 390, height: 844});

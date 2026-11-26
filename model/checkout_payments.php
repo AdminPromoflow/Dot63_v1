@@ -1,6 +1,7 @@
 <?php
 
 declare(strict_types=1);
+require_once __DIR__ . '/supplier_promotions.php';
 
 class CheckoutPaymentException extends RuntimeException
 {
@@ -421,7 +422,8 @@ class CheckoutPayments
             $discountPence = $this->promotionDiscountPence(
                 $promotionCode,
                 $jobIds,
-                $subtotalPence
+                $subtotalPence,
+                $customerEmail
             );
             $shippingPence = 0;
             $totalPence = max(0, $subtotalPence - $discountPence + $shippingPence);
@@ -664,12 +666,19 @@ class CheckoutPayments
         ]);
     }
 
-    private function promotionDiscountPence(string $code, array $jobIds, int $subtotalPence): int
+    private function promotionDiscountPence(string $code, array $jobIds, int $subtotalPence, string $customerEmail): int
     {
         if ($code === '') {
             return 0;
         }
 
+        try {
+            $supplierPromotion = (new SupplierPromotions($this->pdo))->forCart($code, $customerEmail, $jobIds);
+            if ($supplierPromotion !== null) return min($subtotalPence, (int)round($supplierPromotion['discount_value'] * 100));
+        } catch (RuntimeException $e) {
+            if ($e->getCode() === 422) throw new CheckoutPaymentException($e->getMessage(), 422, 'INVALID_PROMOTION');
+            throw $e;
+        }
         $placeholders = implode(',', array_fill(0, count($jobIds), '?'));
         $statement = $this->pdo->prepare("
             SELECT promotion_id, discount_type, discount_value

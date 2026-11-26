@@ -50,8 +50,9 @@ async function createProductPdf(estimate, quantityPrices = false) {
     doc.addFileToVFS(filename, data);
     doc.addFont(filename, "Estimate", weight);
   }
-  const title = quantityPrices ? "Selected quantity prices" : "Product estimate";
-  doc.setProperties({title: `${title} - ${clean(estimate.product.sku)}`, creator: "Dot63", subject: quantityPrices ? "All quantity ranges and unit prices for selected options" : "Selected product options and costs"});
+  if (quantityPrices) return createQuantityTablePdf(doc, estimate);
+  const title = "Product estimate";
+  doc.setProperties({title: `${title} - ${clean(estimate.product.sku)}`, creator: "Dot63", subject: "Selected product options and costs"});
   const left = 18, right = 192, width = right - left, bottom = 273;
   let y = 0;
   const font = (size = 10, bold = false, color = [24, 33, 47]) => {
@@ -93,8 +94,8 @@ async function createProductPdf(estimate, quantityPrices = false) {
     y += 5;
     paragraph(title, 12, true);
   };
-  const columns = quantityPrices ? [87, 87] : [40, 66, 34, 34];
-  let headings = ["Option", "Selected value", "Extra / unit", "Extra total"];
+  const columns = [40, 66, 34, 34];
+  const headings = ["Option", "Selected value", "Extra / unit", "Extra total"];
   const tableHeader = () => {
     doc.setFillColor(238, 242, 247);
     doc.rect(left, y, width, 10, "F");
@@ -150,27 +151,7 @@ async function createProductPdf(estimate, quantityPrices = false) {
   paragraph(`SKU: ${estimate.product.sku}`);
   if (estimate.product.supplier) paragraph(`Supplier: ${estimate.product.supplier}`);
   paragraph(`Prepared: ${new Date(estimate.createdAt).toLocaleString("en-GB")}`);
-  if (quantityPrices) {
-    paragraph(`${estimate.priceCount} quantity tiers for your selected configuration`, 11, true);
-    paragraph("All quantity ranges for the options selected at download time. Prices are per unit in GBP.", 9);
-    if (!estimate.entries.length) paragraph("No quantity prices are configured for the selected options.");
-    for (const entry of estimate.entries) {
-      section(entry.name);
-      if (!entry.prices.length) {
-        paragraph(entry.mode === "variation" ? "No extra charge configured." : "No separate quantity price configured.", 9);
-        continue;
-      }
-      headings = ["Quantity range", entry.mode === "variation" ? "Extra per unit" : "Base price per unit"];
-      ensure(24);
-      tableHeader();
-      for (const price of entry.prices) {
-        const min = Number(price.min).toLocaleString("en-GB");
-        const range = Number(price.max) > 0 ? `${min} - ${Number(price.max).toLocaleString("en-GB")}` : `${min}+`;
-        const configured = price.configured !== false && price.price != null && Number.isFinite(Number(price.price));
-        optionRow([range, configured ? money(price.price) : "Not configured"]);
-      }
-    }
-  } else {
+  {
     paragraph(`Quantity: ${estimate.quantity.toLocaleString("en-GB")} units  |  Base unit price: ${money(estimate.basePrice)}`, 11, true);
     section("Selected options");
     if (estimate.options.length) {
@@ -198,9 +179,142 @@ async function createProductPdf(estimate, quantityPrices = false) {
   for (let page = 1; page <= doc.getNumberOfPages(); page++) {
     doc.setPage(page);
     font(8, false, [101, 112, 131]);
-    doc.text(quantityPrices ? "DOT63  /  Selected quantity prices" : "DOT63  /  Product configuration & costs", left, 287);
+    doc.text("DOT63  /  Product configuration & costs", left, 287);
     doc.text(`${page} / ${doc.getNumberOfPages()}`, right, 287, {align: "right"});
   }
+  return doc;
+}
+
+// Measure the complete quantity table before drawing. Every selected option and
+// tier stays on one sheet; dense reports use a larger sheet rather than clipping
+// rows or reducing the text below 8.5 pt.
+function createQuantityTablePdf(doc, catalog) {
+  const margin = 14;
+  const setFont = (size, bold = false, color = [24, 33, 47]) => {
+    doc.setFont("Estimate", bold ? "bold" : "normal");
+    doc.setFontSize(size);
+    doc.setTextColor(...color);
+  };
+  const wrap = (text, width, size, bold = false) => {
+    setFont(size, bold);
+    return doc.splitTextToSize(clean(text), width);
+  };
+  const measure = (pageWidth, size) => {
+    const width = pageWidth - margin * 2;
+    const columns = [width * .53, width * .23, width * .24];
+    const padding = size >= 9.5 ? 2 : 1.6;
+    const lineHeight = size * 25.4 / 72 * 1.2;
+    const product = wrap(catalog.product.name || "Product", width, 16, true);
+    const metadata = wrap(`SKU: ${catalog.product.sku}${catalog.product.supplier ? `  |  Supplier: ${catalog.product.supplier}` : ""}`, width, 9);
+    const prepared = wrap(`Prepared: ${new Date(catalog.createdAt).toLocaleString("en-GB")}  |  ${catalog.priceCount} quantity tiers`, width, 9);
+    const description = wrap("Quantity ranges for the selected options. Prices are per unit in GBP.", width, 9);
+    const tableTop = 32 + product.length * 6.8 + 2 + metadata.length * 4 + prepared.length * 4 + 2 + description.length * 4 + 4;
+    const groups = catalog.entries.map(entry => {
+      const label = wrap(entry.name, columns[0] - padding * 2, size, true);
+      const caption = entry.prices.length ? (entry.mode === "variation" ? "Extra per unit" : "Base price per unit") : "";
+      const rows = (entry.prices.length ? entry.prices : [null]).map(price => {
+        let quantity = "-", amount = entry.mode === "variation" ? "No extra charge" : "No separate price";
+        if (price) {
+          const min = Number(price.min).toLocaleString("en-GB");
+          quantity = Number(price.max) > 0 ? `${min} - ${Number(price.max).toLocaleString("en-GB")}` : `${min}+`;
+          const configured = price.configured !== false && price.price != null && Number.isFinite(Number(price.price));
+          amount = configured ? money(price.price) : "Not configured";
+        }
+        const quantityLines = wrap(quantity, columns[1] - padding * 2, size);
+        const amountLines = wrap(amount, columns[2] - padding * 2, size);
+        return {quantityLines, amountLines, height: Math.max(quantityLines.length, amountLines.length) * lineHeight + padding * 2};
+      });
+      const rowsHeight = rows.reduce((sum, row) => sum + row.height, 0);
+      const labelHeight = padding * 2 + label.length * lineHeight + (caption ? lineHeight + 1 : 0);
+      const height = Math.max(rowsHeight, labelHeight);
+      for (const row of rows) row.height += (height - rowsHeight) / rows.length;
+      return {label, caption, rows, height};
+    });
+    return {pageWidth, size, columns, padding, lineHeight, product, metadata, prepared, description, tableTop, groups,
+      tableHeight: 9 + groups.reduce((sum, group) => sum + group.height, 0)};
+  };
+  let layout;
+  for (const [pageWidth, pageHeight] of [[210, 297], [297, 420], [420, 594]]) {
+    for (const size of [10, 9.5, 9, 8.5]) {
+      const candidate = measure(pageWidth, size);
+      if (candidate.tableTop + candidate.tableHeight <= pageHeight - 22) {
+        layout = {...candidate, pageHeight};
+        break;
+      }
+    }
+    if (layout) break;
+  }
+  if (!layout) {
+    const candidate = measure(420, 9);
+    layout = {...candidate, pageHeight: Math.ceil(candidate.tableTop + candidate.tableHeight + 22)};
+    // jsPDF caps a page at 14,400 points. Never let that silently crop a report.
+    if (layout.pageHeight > 5000) throw new Error("There are too many quantity tiers to fit on one PDF sheet.");
+  }
+  const {pageWidth, pageHeight, size, columns, padding, lineHeight, tableTop, tableHeight, groups} = layout;
+  if (pageWidth !== 210 || pageHeight !== 297) {
+    doc.addPage([pageWidth, pageHeight], "portrait");
+    doc.deletePage(1);
+  }
+  const width = pageWidth - margin * 2;
+  doc.setProperties({title: `Selected quantity prices - ${clean(catalog.product.sku)}`, creator: "Dot63", subject: "All quantity ranges and unit prices for selected options"});
+  const textLines = (lines, x, y, fontSize = size, bold = false, color) => {
+    setFont(fontSize, bold, color);
+    doc.text(lines, x, y, {lineHeightFactor: 1.2});
+  };
+  doc.setFillColor(22, 38, 63);
+  doc.rect(0, 0, pageWidth, 22, "F");
+  textLines("Selected quantity prices", margin, 14, 16, true, [255, 255, 255]);
+  setFont(9, false, [255, 255, 255]);
+  doc.text("DOT63  /  GBP", pageWidth - margin, 14, {align: "right"});
+  let y = 32;
+  textLines(layout.product, margin, y, 16, true);
+  y += layout.product.length * 6.8 + 2;
+  textLines(layout.metadata, margin, y, 9);
+  y += layout.metadata.length * 4;
+  textLines(layout.prepared, margin, y, 9);
+  y += layout.prepared.length * 4 + 2;
+  textLines(layout.description, margin, y, 9, false, [101, 112, 131]);
+
+  doc.setFillColor(238, 242, 247);
+  doc.rect(margin, tableTop, width, 9, "F");
+  let x = margin;
+  ["Selected option", "Quantity range", "Unit price (GBP)"].forEach((heading, index) => {
+    textLines(heading, x + padding, tableTop + 6, size, true);
+    x += columns[index];
+  });
+  y = tableTop + 9;
+  for (const [index, group] of groups.entries()) {
+    if (index % 2 === 1) {
+      doc.setFillColor(248, 250, 252);
+      doc.rect(margin, y, width, group.height, "F");
+    }
+    const baseline = y + padding + lineHeight * .8;
+    textLines(group.label, margin + padding, baseline, size, true);
+    if (group.caption) textLines(group.caption, margin + padding, baseline + group.label.length * lineHeight + 1, size - 1, false, [101, 112, 131]);
+    let rowTop = y;
+    for (const [rowIndex, row] of group.rows.entries()) {
+      textLines(row.quantityLines, margin + columns[0] + padding, rowTop + padding + lineHeight * .8);
+      textLines(row.amountLines, margin + columns[0] + columns[1] + padding, rowTop + padding + lineHeight * .8);
+      rowTop += row.height;
+      doc.setDrawColor(223, 229, 236);
+      if (rowIndex < group.rows.length - 1) doc.line(margin + columns[0], rowTop, pageWidth - margin, rowTop);
+    }
+    y += group.height;
+    doc.setDrawColor(203, 212, 223);
+    doc.line(margin, y, pageWidth - margin, y);
+  }
+  doc.setDrawColor(203, 212, 223);
+  doc.setLineWidth(.2);
+  doc.rect(margin, tableTop, width, tableHeight, "S");
+  doc.line(margin, tableTop + 9, pageWidth - margin, tableTop + 9);
+  x = margin;
+  for (const column of columns.slice(0, -1)) {
+    x += column;
+    doc.line(x, tableTop, x, tableTop + tableHeight);
+  }
+  setFont(8, false, [101, 112, 131]);
+  doc.text("DOT63  /  Selected quantity prices", margin, pageHeight - 10);
+  doc.text("1 / 1", pageWidth - margin, pageHeight - 10, {align: "right"});
   return doc;
 }
 
