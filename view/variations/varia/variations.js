@@ -154,6 +154,7 @@ class Variations {
   ========================= */
 
   async deleteVariation() {
+    if (this.sheet) return this.sheet.deleteRows([this.sheet.selectedKey]);
     const {
       skuProduct,
       skuVariation
@@ -248,6 +249,7 @@ class Variations {
       this.renderServerPreviews(response.current);
       this.attachImage = false;
       this.attachPDF = false;
+      if (!this.sheet && window.SupplierSheet) this.sheet = new window.SupplierSheet('variations', this);
     } catch (error) {
       console.error("Error loading variation details:", error);
     }
@@ -506,6 +508,7 @@ class Variations {
   ========================= */
 
   async saveVariationDetails(goNext = true) {
+    if (this.sheet) return this.sheet.save(goNext ? '../../view/images/index.php' : null);
     const {
       skuProduct,
       skuVariation
@@ -582,6 +585,7 @@ class Variations {
   ========================= */
 
   async addNewVariation() {
+    if (this.sheet) return this.sheet.addRow(true);
     const {
       skuProduct
     } = this.readSkuParamsFromUrl();
@@ -732,7 +736,9 @@ class Variations {
     const {
       skuProduct
     } = this.readSkuParamsFromUrl();
-    window.location.href = "../../view/variations/index.php" + `?sku=${encodeURIComponent(skuProduct)}` + `&sku_variation=${encodeURIComponent(skuVariation)}`;
+    const destination = "../../view/variations/index.php" + `?sku=${encodeURIComponent(skuProduct)}` + `&sku_variation=${encodeURIComponent(skuVariation)}`;
+    if (this.sheet) return this.sheet.navigate(new URL(destination, location.href).href);
+    window.location.href = destination;
   }
 
   handleDocumentKeydown(event) {
@@ -754,10 +760,12 @@ class Variations {
 
   handleResetBtnClick(event) {
     event.preventDefault();
+    if (this.sheet) return this.sheet.reset();
     alert("(pending implementation).");
   }
 
   handleNextBtnClick() {
+    if (this.sheet) return this.sheet.save('../../view/images/index.php');
     const name = String(this.nameInput?.value || "").trim();
     if (!name) {
       alert("Please add a name to the variation.");
@@ -768,6 +776,7 @@ class Variations {
   }
 
   async handleSaveBtnClick() {
+    if (this.sheet) return this.sheet.save();
     const name = String(this.nameInput?.value || "").trim();
     if (!name) {
       alert("Please add a name to the variation.");

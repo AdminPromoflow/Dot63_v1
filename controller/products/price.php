@@ -164,7 +164,7 @@ class Price {
            $days = $data['delivery_time_days'] ?? [];
            $values = $data['delivery_price'] ?? [];
            $types = $data['delivery_price_type'] ?? [];
-           if (!is_array($days) || count($days) !== count($pricesA) || !is_array($values) || !is_array($types) || count($mins) !== count($pricesA) || count($maxs) !== count($pricesA)
+           if (count($ids) !== count($pricesA) || !is_array($days) || count($days) !== count($pricesA) || !is_array($values) || !is_array($types) || count($mins) !== count($pricesA) || count($maxs) !== count($pricesA)
                || count($values) !== count($pricesA) || count($types) !== count($pricesA)) {
                throw new InvalidArgumentException('Incomplete price rows. Reload the page and try again.');
            }
@@ -185,13 +185,30 @@ class Price {
                }
            }
            $pdo->beginTransaction();
+           $lock = $pdo->prepare('SELECT variation_id FROM variations WHERE SKU=? FOR UPDATE');
+           $lock->execute([$skuVariation]);
+           $variationId = (int)$lock->fetchColumn();
+           if (!$variationId) throw new InvalidArgumentException('Variation not found.');
+           $existing = [];
+           foreach ($price->getPricesBySKUVariation() as $row) $existing[(string)$row['price_id']] = $row;
            $variation->setSKUVariation($skuVariation);
            $variation->setPriceDisplayMode($price_display_mode);
            $modeResult = $variation->updatePriceDisplayMode();
            if (empty($modeResult['success'])) throw new RuntimeException('Could not save price display mode.');
            $price->setSKUVariation($skuVariation);
-           if (!$price->deletePricesBySkuVariation()) throw new RuntimeException('Could not replace prices.');
+           $seenIds = [];
            foreach ($pricesA as $i => $value) {
+               $id = (string)$ids[$i];
+               if (ctype_digit($id)) {
+                   if (!isset($existing[$id]) || isset($seenIds[$id])) throw new InvalidArgumentException('Invalid or repeated price ID.');
+                   $seenIds[$id] = true;
+                   $options = DeliveryOptions::updateFirst($existing[$id]['delivery_options'] ?? null, $days[$i], $delivery[$i][0], $delivery[$i][1]);
+                   $savedDays = $days[$i]; [$savedValue, $savedType] = $delivery[$i];
+                   if ($options !== null) { $first = json_decode($options, true)[0] ?? []; $savedDays=$first['days'] ?? null; $savedValue=$first['value'] ?? null; $savedType=$first['type'] ?? null; }
+                   $statement = $pdo->prepare('UPDATE prices SET min_quantity=?,max_quantity=?,price=?,delivery_time_days=?,delivery_price=?,delivery_price_type=?,delivery_options=? WHERE price_id=? AND variation_id=?');
+                   $statement->execute([$mins[$i] === '' ? null : $mins[$i],$maxs[$i] === '' ? null : $maxs[$i],$value,$savedDays,$savedValue,$savedType,$options,$id,$variationId]);
+                   continue;
+               }
                $price->setMinQuantity($mins[$i]);
                $price->setMaxQuantity($maxs[$i]);
                $price->setPrice($value);
@@ -199,6 +216,12 @@ class Price {
                $price->setDeliveryTimeDays($days[$i]);
                $price->setDeliveryPrice(...$delivery[$i]);
                if (!$price->savePrice()) throw new RuntimeException('Could not save price row. No changes were saved.');
+           }
+           $deleted = $data['deleted_ids'] ?? [];
+           if (!is_array($deleted)) throw new InvalidArgumentException('Invalid deletion list.');
+           foreach (array_unique($deleted) as $id) {
+               if (!is_scalar($id) || !isset($existing[(string)$id]) || isset($seenIds[(string)$id])) throw new InvalidArgumentException('Invalid price deletion.');
+               $pdo->prepare('DELETE FROM prices WHERE price_id=? AND variation_id=?')->execute([$id,$variationId]);
            }
            $pdo->commit();
            echo json_encode(['success' => true, 'prices' => $price->getPricesBySKUVariation(), 'price_display_mode' => $price_display_mode]);

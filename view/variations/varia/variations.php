@@ -519,6 +519,7 @@ $jsVersion =
 
   </main>
 
+  <?php include __DIR__ . '/../../global/supplier_sheet/assets.php'; ?>
   <script
     src="../../view/variations/varia/variations.js<?= $jsVersion ? '?v=' . $jsVersion : '' ?>"
   ></script>

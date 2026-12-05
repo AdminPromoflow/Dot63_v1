@@ -1,6 +1,6 @@
 <?php require_once __DIR__ . '/../../controller/security/bootstrap.php'; ?>
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en-GB">
 <head>
   <?php require __DIR__ . '/../global/security/page_head.php'; ?>
   <meta charset="UTF-8" />

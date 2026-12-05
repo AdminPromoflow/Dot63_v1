@@ -101,4 +101,5 @@ $jsVer  = file_exists($jsPath)  ? md5_file($jsPath) : time();
   </div>
 </main>
 
+<?php include __DIR__ . '/../../global/supplier_sheet/assets.php'; ?>
 <script src="../../view/prices/prices/prices.js?v=<?= $jsVer ?>" defer></script>

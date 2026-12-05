@@ -1,0 +1,179 @@
+<div id="supplier-excel-plan">
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    #supplier-excel-plan { color-scheme:light; padding:24px; background:radial-gradient(circle at 7% 3%,rgba(255,122,47,.09),transparent 22rem),#f4f7fb; }
+    #supplier-excel-plan .product { --sp-bg:#fff; --sp-ink:#14263d; --sp-muted:#65758a; --sp-line:#dfe5ec; --sp-soft:#f7f9fb; --sp-primary:#ff7a2f; --sp-onprimary:#fff; --sp-error:#b42318; --sp-errorbg:#fff1ee; position:relative; color:var(--sp-ink); background:var(--sp-bg); border:1px solid #dae1ea; border-radius:22px; box-shadow:0 10px 28px rgba(20,38,61,.08); font:14px/1.5 "Poppins",system-ui,sans-serif; padding:28px; display:grid; gap:18px; }
+    #supplier-excel-plan .product::before { content:""; position:absolute; top:20px; bottom:20px; left:0; width:4px; border-radius:0 12px 12px 0; background:#ff7a2f; }
+    #supplier-excel-plan .product * { box-sizing:border-box; }
+    #supplier-excel-plan .product > *, #supplier-excel-plan .excel-area > *, #supplier-excel-plan [role="tabpanel"] { min-width:0; }
+    #supplier-excel-plan h2, #supplier-excel-plan h3, #supplier-excel-plan p { margin:0; }
+    #supplier-excel-plan h2 { font-size:25px; font-weight:600; letter-spacing:-.6px; }
+    #supplier-excel-plan h3 { font-size:14px; font-weight:500; }
+    #supplier-excel-plan .muted { color:var(--sp-muted); font-size:12px; }
+    #supplier-excel-plan .row { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+    #supplier-excel-plan button, #supplier-excel-plan input { font:inherit; }
+    #supplier-excel-plan button { border:1px solid #d8e0e9; background:var(--sp-bg); color:var(--sp-ink); padding:11px 15px; border-radius:12px; font-weight:500; }
+    #supplier-excel-plan button:disabled { opacity:.55; }
+    #supplier-excel-plan .primary { background:var(--sp-primary); color:var(--sp-onprimary); border-color:var(--sp-primary); box-shadow:0 7px 16px rgba(226,91,20,.16); }
+    #supplier-excel-plan .main-tabs button[aria-selected="true"] { background:#172b45; color:#fff; border-color:#172b45; }
+    #supplier-excel-plan .main-tabs { border-bottom:1px solid var(--sp-line); padding-bottom:12px; }
+    #supplier-excel-plan .main-tabs button { min-width:120px; }
+    #supplier-excel-plan .excel-area { display:grid; gap:14px; }
+    #supplier-excel-plan .inner-tabs { border-bottom:1px solid var(--sp-line); gap:4px; }
+    #supplier-excel-plan .inner-tabs button { border:0; border-radius:0; border-bottom:3px solid transparent; background:transparent; }
+    #supplier-excel-plan .inner-tabs button[aria-selected="true"] { color:var(--sp-primary); border-bottom-color:var(--sp-primary); }
+    #supplier-excel-plan .scroll { overflow-x:auto; border:1px solid #c9d2d9; }
+    #supplier-excel-plan table { width:100%; border-collapse:collapse; font:13px/1.35 Calibri,"Segoe UI",sans-serif; table-layout:fixed; min-width:650px; }
+    #supplier-excel-plan th, #supplier-excel-plan td { padding:7px 10px; height:32px; text-align:left; border:1px solid #d9dfe3; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    #supplier-excel-plan th { font-weight:500; background:#f0f2f3; }
+    #supplier-excel-plan .letters th { text-align:center; height:27px; padding:3px; color:#59616a; }
+    #supplier-excel-plan .fields td { background:#f7f9fa; font-weight:600; }
+    #supplier-excel-plan .row-number { width:40px; text-align:center; background:#f0f2f3; color:#59616a; padding:0; }
+    #supplier-excel-plan td.locked { background:#f5f6f7; color:#78828e; }
+    #supplier-excel-plan tr.selected td { background:#eaf3ee; border-top-color:#9bc4af; border-bottom-color:#9bc4af; }
+    #supplier-excel-plan tr.selected .row-number { background:#005548; color:#fff; }
+    #supplier-excel-plan td.active-cell { outline:2px solid #005548; outline-offset:-2px; background:#fff !important; }
+    #supplier-excel-plan .sheet-toolbar { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:8px 10px; border:1px solid #c9d2d9; border-bottom:0; background:#f7f8f9; font:12px "Segoe UI",sans-serif; }
+    #supplier-excel-plan .sheet-toolbar button { font:12px "Segoe UI",sans-serif; padding:5px 9px; border-radius:4px; background:#fff; }
+    #supplier-excel-plan .cell-address { width:55px; padding:4px 8px; background:#fff; border:1px solid #d9dfe3; }
+    #supplier-excel-plan .sheet-bottom { display:flex; justify-content:space-between; align-items:center; padding:0 12px; height:34px; background:#f2f4f5; border:1px solid #c9d2d9; border-top:0; font:12px "Segoe UI",sans-serif; color:#65758a; }
+    #supplier-excel-plan .sheet-name { align-self:stretch; padding:8px 16px; background:#fff; border-bottom:3px solid #005548; color:#005548; font-weight:600; }
+    #supplier-excel-plan .selected-label { margin-left:auto; }
+    #supplier-excel-plan .tag { padding:3px 8px; border-radius:5px; background:#fff5e8; color:#9a4a1d; font-size:11px; }
+    #supplier-excel-plan td.error { background:var(--sp-errorbg); color:var(--sp-error); }
+    #supplier-excel-plan input[type="checkbox"] { width:14px; height:14px; accent-color:#005548; vertical-align:middle; }
+    #supplier-excel-plan .footer { border-top:1px solid var(--sp-line); padding-top:14px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; }
+    #supplier-excel-plan .issue { display:grid; gap:15px; padding:20px; background:#fffaf6; border:1px solid #f2d7c6; border-radius:13px; }
+    #supplier-excel-plan .comparison { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+    #supplier-excel-plan .comparison input { width:100%; min-height:48px; border:1px solid #d7dfe8; border-radius:13px; padding:10px 14px; color:var(--sp-ink); background:#fbfcfe; }
+    #supplier-excel-plan .value { font-size:16px; margin-top:4px; }
+    #supplier-excel-plan .form-fields { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
+    #supplier-excel-plan .form-value { padding:10px; border:1px solid var(--sp-line); border-radius:6px; margin-top:4px; }
+    #supplier-excel-plan [hidden] { display:none !important; }
+    @media(max-width:480px) { #supplier-excel-plan {padding:10px;} #supplier-excel-plan .product { padding:16px; } #supplier-excel-plan .comparison, #supplier-excel-plan .form-fields { grid-template-columns:1fr; } }
+  </style>
+  <section class="product" aria-label="Ejemplo de organización de pestañas en Prices">
+    <header class="row" style="justify-content:space-between"><div><p class="muted">SUPPLIER / PRODUCTOS</p><h2>Prices</h2></div><div class="muted">Variación seleccionada<br><strong style="color:#14263d;font-weight:500">Azul · VRT-014</strong></div></header>
+    <div class="main-tabs row" role="tablist" aria-label="Pestañas principales">
+      <button id="sp-current-tab" type="button" role="tab" aria-controls="sp-current" aria-selected="false">Vista actual</button>
+      <button id="sp-excel-tab" type="button" role="tab" aria-controls="sp-excel" aria-selected="true">Excel</button>
+    </div>
+    <section id="sp-current" role="tabpanel" aria-labelledby="sp-current-tab" hidden>
+      <h3>Formulario actual de precios</h3>
+      <div class="form-fields">
+        <div><span class="muted">Cantidad mínima</span><div class="form-value" data-current-min>100</div></div>
+        <div><span class="muted">Cantidad máxima</span><div class="form-value" data-current-max>50</div></div>
+        <div><span class="muted">Precio</span><div class="form-value">2.50</div></div>
+      </div>
+    </section>
+    <section id="sp-excel" class="excel-area" role="tabpanel" aria-labelledby="sp-excel-tab">
+      <div class="row" aria-label="Acciones de archivo">
+        <button type="button">Descargar Excel</button>
+        <button type="button" class="primary">Cargar Excel</button>
+        <span class="muted">Datos actuales · Archivo .xlsx</span>
+      </div>
+      <div id="sp-inner" class="inner-tabs row" role="tablist" aria-label="Vistas dentro de Excel">
+        <button id="sp-preview-tab" type="button" role="tab" aria-controls="sp-preview" aria-selected="true">Vista previa</button>
+        <button id="sp-errors-tab" type="button" role="tab" aria-controls="sp-errors" aria-selected="false">Errores y correcciones (1)</button>
+      </div>
+      <section id="sp-preview" role="tabpanel" aria-labelledby="sp-preview-tab">
+        <div class="sheet-toolbar"><span class="cell-address">C3</span><span>Contenido</span><span style="padding-left:8px">50</span><span class="selected-label">2 cambios · 1 fila nueva</span><button type="button">+ Fila</button><button type="button">Eliminar filas</button></div>
+        <div class="scroll">
+          <table aria-label="Vista previa con selección de filas completas">
+            <colgroup><col style="width:40px"><col style="width:108px"><col style="width:86px"><col style="width:86px"><col style="width:86px"><col style="width:86px"><col style="width:100px"><col style="width:150px"></colgroup>
+            <thead><tr class="letters"><th><input id="sp-select-all" type="checkbox" aria-label="Seleccionar todas las filas"></th><th>A</th><th>B</th><th>C</th><th>D</th><th>E</th><th>F</th><th>G</th></tr></thead>
+            <tbody>
+              <tr class="fields"><td class="row-number">1</td><td>ID 🔒</td><td>Mín. qty</td><td>Máx. qty</td><td>Precio</td><td>Días</td><td>Recargo</td><td>Estado</td></tr>
+              <tr><td class="row-number">2</td><td class="locked">PR-013</td><td>1</td><td>49</td><td>3.50</td><td>7</td><td>0%</td><td>Sin cambios</td></tr>
+              <tr data-row="1"><td class="row-number"><label><input class="sp-row-check" type="checkbox" aria-label="Seleccionar fila 3" data-row="1"> 3</label></td><td class="locked">PR-014</td><td data-preview-min>100</td><td class="error active-cell" data-preview-max>50</td><td>2.50</td><td>5</td><td>0%</td><td data-row-status>Error de rango</td></tr>
+              <tr data-row="2"><td class="row-number"><label><input class="sp-row-check" type="checkbox" aria-label="Seleccionar fila 4" data-row="2"> 4</label></td><td class="locked" data-new-id>Al guardar</td><td>200</td><td>500</td><td>1.90</td><td>5</td><td>0%</td><td data-new-status>Nueva</td></tr>
+              <tr><td class="row-number">5</td><td class="locked"></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+              <tr><td class="row-number">6</td><td class="locked"></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+              <tr><td class="row-number">7</td><td class="locked"></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+              <tr><td class="row-number">8</td><td class="locked"></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="sheet-bottom"><span class="sheet-name">Prices · Azul</span><span id="sp-selection" aria-live="polite">0 filas seleccionadas</span><span>100%</span></div>
+      </section>
+      <section id="sp-errors" role="tabpanel" aria-labelledby="sp-errors-tab" hidden>
+        <div class="issue">
+          <div class="row"><span class="tag">FILA 3 · COLUMNA C</span><span class="muted">PR-014 · Revisión pendiente</span></div>
+          <h3>La cantidad máxima es menor que la mínima</h3>
+          <div class="comparison">
+            <div><p class="muted">Valor recibido</p><p class="value">Mín. 100 · Máx. 50</p></div>
+            <div><p class="muted">Sugerencia por confirmar</p><p class="value">Mín. 50 · Máx. 100</p></div>
+          </div>
+          <p class="muted">Posible intercambio de valores. Revisa si corresponde a tu intención.</p>
+          <div class="comparison">
+            <label>Mínimo propuesto<input id="sp-proposed-min" type="number" min="0" step="1" value="50"></label>
+            <label>Máximo propuesto<input id="sp-proposed-max" type="number" min="0" step="1" value="100"></label>
+          </div>
+          <div class="row"><button id="sp-accept" class="primary" type="button">Aceptar corrección</button><span id="sp-correction-status" class="muted" aria-live="polite">Pendiente de aprobación</span></div>
+        </div>
+      </section>
+    </section>
+    <footer class="footer"><span id="sp-save-status" class="muted" aria-live="polite">1 error pendiente · Sin guardar</span><button id="sp-save" class="primary" type="button" disabled>Guardar</button></footer>
+  </section>
+  <script>
+    (() => {
+      const root = document.getElementById('supplier-excel-plan');
+      const q = (s) => root.querySelector(s);
+      const state = { main:'excel', inner:'preview', accepted:false, saved:false, min:50, max:100, proposedMin:'50', proposedMax:'100', selected:['1'] };
+      function restore(value) {
+        const p = value && value.privateContent;
+        if (!p || p.demo !== 'supplier-tabs-v2') return;
+        state.main = p.main === 'current' ? 'current' : 'excel';
+        state.inner = p.inner === 'errors' ? 'errors' : 'preview';
+        state.accepted = p.accepted === true;
+        state.saved = p.saved === true && state.accepted;
+        state.min = Number.isInteger(p.min) && p.min >= 0 ? p.min : 50;
+        state.max = Number.isInteger(p.max) && p.max >= state.min ? p.max : 100;
+        state.proposedMin = typeof p.proposedMin === 'string' ? p.proposedMin : String(state.min);
+        state.proposedMax = typeof p.proposedMax === 'string' ? p.proposedMax : String(state.max);
+        state.selected = Array.isArray(p.selected) ? p.selected.filter(x => x === '1' || x === '2') : [];
+      }
+      function remember() {
+        if (window.openai && window.openai.setWidgetState) window.openai.setWidgetState({modelContent:{demo:'Organización de pestañas; datos simulados'},privateContent:{demo:'supplier-tabs-v2',...state}}).catch(() => {});
+      }
+      function render() {
+        for (const name of ['current','excel']) { q('#sp-' + name).hidden = state.main !== name; q('#sp-' + name + '-tab').setAttribute('aria-selected', String(state.main === name)); }
+        if (state.saved) state.inner = 'preview';
+        for (const name of ['preview','errors']) { q('#sp-' + name).hidden = state.inner !== name; q('#sp-' + name + '-tab').setAttribute('aria-selected', String(state.inner === name)); }
+        q('#sp-inner').hidden = state.saved;
+        q('#sp-errors-tab').textContent = state.accepted ? 'Errores y correcciones (0)' : 'Errores y correcciones (1)';
+        q('[data-preview-min]').textContent = state.accepted ? state.min : '100';
+        q('[data-preview-max]').textContent = state.accepted ? state.max : '50';
+        q('[data-preview-max]').classList.toggle('error', !state.accepted);
+        q('[data-current-min]').textContent = state.accepted ? state.min : '100';
+        q('[data-current-max]').textContent = state.accepted ? state.max : '50';
+        q('[data-row-status]').textContent = state.saved ? 'Guardada' : state.accepted ? 'Corregida · Pendiente' : 'Error de rango';
+        q('[data-new-id]').textContent = state.saved ? 'PR-015' : 'Al guardar';
+        q('[data-new-status]').textContent = state.saved ? 'Guardada' : 'Nueva';
+        q('#sp-proposed-min').value = state.proposedMin;
+        q('#sp-proposed-max').value = state.proposedMax;
+        q('#sp-save').disabled = !state.accepted || state.saved;
+        q('#sp-accept').disabled = state.accepted;
+        q('#sp-correction-status').textContent = state.accepted ? 'Corrección aceptada; pendiente de guardar' : 'Pendiente de aprobación';
+        q('#sp-save-status').textContent = state.saved ? 'Guardado simulado · Sin errores' : state.accepted ? 'Corrección aprobada · Sin guardar' : '1 error pendiente · Sin guardar';
+        for (const input of root.querySelectorAll('.sp-row-check')) { input.checked = state.selected.includes(input.dataset.row); input.closest('tr').classList.toggle('selected', input.checked); }
+        q('#sp-select-all').checked = state.selected.length === 2;
+        q('#sp-select-all').indeterminate = state.selected.length === 1;
+        q('#sp-selection').textContent = state.selected.length === 1 ? '1 fila seleccionada' : state.selected.length + ' filas seleccionadas';
+      }
+      for (const name of ['current','excel']) q('#sp-' + name + '-tab').addEventListener('click', () => { state.main = name; render(); remember(); });
+      for (const name of ['preview','errors']) q('#sp-' + name + '-tab').addEventListener('click', () => { state.inner = name; render(); remember(); });
+      for (const input of root.querySelectorAll('.sp-row-check')) input.addEventListener('change', () => { state.selected = Array.from(root.querySelectorAll('.sp-row-check:checked'), x => x.dataset.row); render(); remember(); });
+      q('#sp-select-all').addEventListener('change', e => { state.selected = e.target.checked ? ['1','2'] : []; render(); remember(); });
+      for (const id of ['#sp-proposed-min','#sp-proposed-max']) q(id).addEventListener('input', () => { state.proposedMin = q('#sp-proposed-min').value; state.proposedMax = q('#sp-proposed-max').value; state.accepted = false; state.saved = false; q('#sp-accept').disabled = false; q('#sp-save').disabled = true; q('#sp-correction-status').textContent = 'Pendiente de aprobación'; remember(); });
+      q('#sp-accept').addEventListener('click', () => {
+        const min = q('#sp-proposed-min').valueAsNumber, max = q('#sp-proposed-max').valueAsNumber;
+        if (!Number.isInteger(min) || !Number.isInteger(max) || min < 0 || max < min) { q('#sp-correction-status').textContent = 'Revisa el rango propuesto'; return; }
+        state.min = min; state.max = max; state.accepted = true; render(); remember();
+      });
+      q('#sp-save').addEventListener('click', () => { if (!state.accepted) return; state.saved = true; render(); remember(); });
+      restore(window.openai && window.openai.widgetState); render();
+      window.addEventListener('openai:set_globals', event => { if (event.detail && event.detail.globals && event.detail.globals.widgetState) { restore(event.detail.globals.widgetState); render(); } });
+    })();
+  </script>
+</div>

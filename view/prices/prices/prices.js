@@ -140,6 +140,7 @@ class Prices {
         this.rows = [];
         this.renderRows();
       }
+      if (!this.sheet && window.SupplierSheet) this.sheet = new window.SupplierSheet('prices', this);
     } catch (error) {
       this.setDisplayIn('prices');
       this.rows = [];
@@ -154,6 +155,7 @@ class Prices {
   }
 
   addRow(min_qty = '', max_qty = '', price = '') {
+    if (this.sheet) return this.sheet.addRow(true);
     this.rows.push({
       id: this.makeId(),
       min_qty: String(min_qty ?? ''),
@@ -403,6 +405,7 @@ class Prices {
   }
 
   async removeRow(id_price) {
+    if (this.sheet) return this.sheet.deleteRows([id_price]);
     if (Number.isInteger(parseInt(id_price, 10))) {
       const url = '../../controller/products/price.php';
       const data = {
@@ -423,6 +426,7 @@ class Prices {
 
   async save(e, goNext = false) {
     if (e && typeof e.preventDefault === 'function') e.preventDefault();
+    if (this.sheet) return this.sheet.save(goNext ? '../../view/delivery_times/index.php' : null);
     if (this.form && !this.form.reportValidity()) return false;
     const all = sel => Array.from(this.list.querySelectorAll(sel));
     const ids = all('.remove').map(b => b.dataset.id || '');
@@ -525,11 +529,14 @@ class Prices {
     menuBtn.setAttribute('aria-expanded', 'false');
     const params = new URLSearchParams(window.location.search);
     const skuProduct = params.get('sku');
-    window.location.href = `../../view/prices/index.php?sku=${encodeURIComponent(skuProduct)}&sku_variation=${encodeURIComponent(sku)}`;
+    const destination = `../../view/prices/index.php?sku=${encodeURIComponent(skuProduct)}&sku_variation=${encodeURIComponent(sku)}`;
+    if (this.sheet) return this.sheet.navigate(new URL(destination, location.href).href);
+    window.location.href = destination;
   }
 
   handleResetBtnClick(e) {
     if (e && typeof e.preventDefault === 'function') e.preventDefault();
+    if (this.sheet) return this.sheet.reset();
     this.rows = [];
     this.renderRows();
     this.setDisplayIn('prices');

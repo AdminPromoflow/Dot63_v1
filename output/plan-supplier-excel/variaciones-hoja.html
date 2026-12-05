@@ -1,0 +1,94 @@
+<div id="supplier-excel-plan">
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    #supplier-excel-plan { color-scheme:light; padding:24px; background:radial-gradient(circle at 7% 3%,rgba(255,122,47,.09),transparent 22rem),#f4f7fb; }
+    #supplier-excel-plan .product { --sp-bg:#fff; --sp-ink:#14263d; --sp-muted:#65758a; --sp-line:#dfe5ec; --sp-soft:#f7f9fb; --sp-primary:#ff7a2f; --sp-onprimary:#fff; --sp-error:#b42318; --sp-errorbg:#fff1ee; position:relative; color:var(--sp-ink); background:var(--sp-bg); border:1px solid #dae1ea; border-radius:22px; box-shadow:0 10px 28px rgba(20,38,61,.08); font:14px/1.5 "Poppins",system-ui,sans-serif; padding:28px; display:grid; gap:18px; }
+    #supplier-excel-plan .product::before { content:""; position:absolute; top:20px; bottom:20px; left:0; width:4px; border-radius:0 12px 12px 0; background:#ff7a2f; }
+    #supplier-excel-plan .product * { box-sizing:border-box; }
+    #supplier-excel-plan .product > *, #supplier-excel-plan .excel-area > *, #supplier-excel-plan [role="tabpanel"] { min-width:0; }
+    #supplier-excel-plan h2, #supplier-excel-plan h3, #supplier-excel-plan p { margin:0; }
+    #supplier-excel-plan h2 { font-size:25px; font-weight:600; letter-spacing:-.6px; }
+    #supplier-excel-plan h3 { font-size:14px; font-weight:500; }
+    #supplier-excel-plan .muted { color:var(--sp-muted); font-size:12px; }
+    #supplier-excel-plan .row { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+    #supplier-excel-plan button, #supplier-excel-plan input { font:inherit; }
+    #supplier-excel-plan button { border:1px solid #d8e0e9; background:var(--sp-bg); color:var(--sp-ink); padding:11px 15px; border-radius:12px; font-weight:500; }
+    #supplier-excel-plan button:disabled { opacity:.55; }
+    #supplier-excel-plan .primary { background:var(--sp-primary); color:var(--sp-onprimary); border-color:var(--sp-primary); box-shadow:0 7px 16px rgba(226,91,20,.16); }
+    #supplier-excel-plan .main-tabs button[aria-selected="true"] { background:#172b45; color:#fff; border-color:#172b45; }
+    #supplier-excel-plan .main-tabs { border-bottom:1px solid var(--sp-line); padding-bottom:12px; }
+    #supplier-excel-plan .main-tabs button { min-width:120px; }
+    #supplier-excel-plan .excel-area { display:grid; gap:14px; }
+    #supplier-excel-plan .inner-tabs { border-bottom:1px solid var(--sp-line); gap:4px; }
+    #supplier-excel-plan .inner-tabs button { border:0; border-radius:0; border-bottom:3px solid transparent; background:transparent; }
+    #supplier-excel-plan .inner-tabs button[aria-selected="true"] { color:var(--sp-primary); border-bottom-color:var(--sp-primary); }
+    #supplier-excel-plan .scroll { overflow-x:auto; border:1px solid #c9d2d9; }
+    #supplier-excel-plan table { width:100%; border-collapse:collapse; font:13px/1.35 Calibri,"Segoe UI",sans-serif; table-layout:fixed; min-width:650px; }
+    #supplier-excel-plan th, #supplier-excel-plan td { padding:7px 10px; height:32px; text-align:left; border:1px solid #d9dfe3; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    #supplier-excel-plan th { font-weight:500; background:#f0f2f3; }
+    #supplier-excel-plan .letters th { text-align:center; height:27px; padding:3px; color:#59616a; }
+    #supplier-excel-plan .fields td { background:#f7f9fa; font-weight:600; }
+    #supplier-excel-plan .row-number { width:40px; text-align:center; background:#f0f2f3; color:#59616a; padding:0; }
+    #supplier-excel-plan td.locked { background:#f5f6f7; color:#78828e; }
+    #supplier-excel-plan tr.selected td { background:#eaf3ee; border-top-color:#9bc4af; border-bottom-color:#9bc4af; }
+    #supplier-excel-plan tr.selected .row-number { background:#005548; color:#fff; }
+    #supplier-excel-plan td.active-cell { outline:2px solid #005548; outline-offset:-2px; background:#fff !important; }
+    #supplier-excel-plan .sheet-toolbar { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:8px 10px; border:1px solid #c9d2d9; border-bottom:0; background:#f7f8f9; font:12px "Segoe UI",sans-serif; }
+    #supplier-excel-plan .sheet-toolbar button { font:12px "Segoe UI",sans-serif; padding:5px 9px; border-radius:4px; background:#fff; }
+    #supplier-excel-plan .cell-address { width:55px; padding:4px 8px; background:#fff; border:1px solid #d9dfe3; }
+    #supplier-excel-plan .sheet-bottom { display:flex; justify-content:space-between; align-items:center; padding:0 12px; height:34px; background:#f2f4f5; border:1px solid #c9d2d9; border-top:0; font:12px "Segoe UI",sans-serif; color:#65758a; }
+    #supplier-excel-plan .sheet-name { align-self:stretch; padding:8px 16px; background:#fff; border-bottom:3px solid #005548; color:#005548; font-weight:600; }
+    #supplier-excel-plan .selected-label { margin-left:auto; }
+    #supplier-excel-plan .tag { padding:3px 8px; border-radius:5px; background:#fff5e8; color:#9a4a1d; font-size:11px; }
+    #supplier-excel-plan td.error { background:var(--sp-errorbg); color:var(--sp-error); }
+    #supplier-excel-plan input[type="checkbox"] { width:14px; height:14px; accent-color:#005548; vertical-align:middle; }
+    #supplier-excel-plan .footer { border-top:1px solid var(--sp-line); padding-top:14px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; }
+    #supplier-excel-plan .issue { display:grid; gap:15px; padding:20px; background:#fffaf6; border:1px solid #f2d7c6; border-radius:13px; }
+    #supplier-excel-plan .comparison { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+    #supplier-excel-plan .comparison input { width:100%; min-height:48px; border:1px solid #d7dfe8; border-radius:13px; padding:10px 14px; color:var(--sp-ink); background:#fbfcfe; }
+    #supplier-excel-plan .value { font-size:16px; margin-top:4px; }
+    #supplier-excel-plan .form-fields { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
+    #supplier-excel-plan .form-value { padding:10px; border:1px solid var(--sp-line); border-radius:6px; margin-top:4px; }
+    #supplier-excel-plan [hidden] { display:none !important; }
+    @media(max-width:480px) { #supplier-excel-plan {padding:10px;} #supplier-excel-plan .product { padding:16px; } #supplier-excel-plan .comparison, #supplier-excel-plan .form-fields { grid-template-columns:1fr; } }
+  </style>
+  <section class="product" aria-label="Propuesta visual de Variations">
+    <header class="row" style="justify-content:space-between"><div><p class="muted">SUPPLIER / PRODUCTOS</p><h2>Variations</h2></div><div class="muted">Producto<br><strong style="color:#14263d;font-weight:500">Camiseta de algodón</strong></div></header>
+    <div class="main-tabs row" role="tablist" aria-label="Pestañas principales">
+      <button id="sp-current-tab" type="button" role="tab" aria-controls="sp-current" aria-selected="false">Vista actual</button>
+      <button id="sp-excel-tab" type="button" role="tab" aria-controls="sp-excel" aria-selected="true">Excel</button>
+    </div>
+
+    <section id="sp-excel" class="excel-area" role="tabpanel" aria-labelledby="sp-excel-tab">
+      <div class="row" aria-label="Acciones de archivo">
+        <button type="button">Descargar Excel</button>
+        <button type="button" class="primary">Cargar Excel</button>
+        <span class="muted">Datos actuales · Archivo .xlsx</span>
+      </div>
+
+      <section id="sp-preview" role="tabpanel" aria-labelledby="sp-preview-tab">
+        <div class="sheet-toolbar"><span class="cell-address">C3</span><span>Contenido</span><span style="padding-left:8px">Azul</span><span class="selected-label">1 fila modificada · 1 nueva</span><button type="button">+ Fila</button><button type="button">Eliminar filas</button></div>
+        <div class="scroll">
+          <table aria-label="Vista previa con selección de filas completas">
+            <colgroup><col style="width:40px"><col style="width:108px"><col style="width:120px"><col style="width:140px"><col style="width:108px"><col style="width:108px"><col style="width:86px"><col style="width:140px"></colgroup>
+            <thead><tr class="letters"><th><input id="sp-select-all" type="checkbox" aria-label="Seleccionar todas las filas"></th><th>A</th><th>B</th><th>C</th><th>D</th><th>E</th><th>F</th><th>G</th></tr></thead>
+            <tbody>
+              <tr class="fields"><td class="row-number">1</td><td>ID 🔒</td><td>SKU 🔒</td><td>Nombre</td><td>Tipo</td><td>Padre</td><td>Días</td><td>Estado</td></tr>
+              <tr><td class="row-number">2</td><td class="locked">VRT-001</td><td class="locked">SKU-001</td><td class="locked">Default</td><td class="locked">Default</td><td class="locked">—</td><td>7</td><td>Sin cambios</td></tr>
+              <tr class="selected"><td class="row-number"><label><input type="checkbox" aria-label="Seleccionar fila 3" checked> 3</label></td><td class="locked">VRT-014</td><td class="locked">SKU-014</td><td class="active-cell">Azul</td><td>Color</td><td>Default</td><td>5</td><td>Modificada</td></tr>
+              <tr><td class="row-number"><label><input type="checkbox" aria-label="Seleccionar fila 4"> 4</label></td><td class="locked">Al guardar</td><td class="locked">Al guardar</td><td>Rojo</td><td>Color</td><td>Default</td><td>5</td><td>Nueva</td></tr>
+              <tr><td class="row-number">5</td><td class="locked"></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+              <tr><td class="row-number">6</td><td class="locked"></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+              <tr><td class="row-number">7</td><td class="locked"></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+              <tr><td class="row-number">8</td><td class="locked"></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="sheet-bottom"><span class="sheet-name">Variations</span><span>1 fila seleccionada</span><span>100%</span></div>
+      </section>
+
+    </section>
+    <footer class="footer"><span class="muted">2 cambios pendientes · Sin errores</span><button class="primary" type="button">Guardar</button></footer>
+  </section>
+
+</div>
