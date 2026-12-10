@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/delivery_options.php';
+require_once __DIR__ . '/price_type.php';
 
 /** One shared draft contract for the form, grid and workbook. No writes during validation. */
 final class SupplierSheet
@@ -35,7 +36,7 @@ final class SupplierSheet
     public function fields(): array
     {
         return $this->kind === 'variations'
-            ? ['id'=>'ID', 'sku'=>'SKU', 'name'=>'Name', 'type_id'=>'Type', 'parent_key'=>'Parent', 'delivery_time_days'=>'Days', 'delivery_price'=>'Surcharge', 'delivery_price_type'=>'Surcharge type', 'name_pdf_artwork'=>'PDF name', 'image'=>'Image', 'pdf_artwork'=>'PDF']
+            ? ['id'=>'ID', 'sku'=>'SKU', 'name'=>'Name', 'type_id'=>'Type', 'parent_key'=>'Parent', 'delivery_time_days'=>'Days', 'delivery_price'=>'Surcharge', 'delivery_price_type'=>'Surcharge type', 'name_pdf_artwork'=>'PDF name', 'image'=>'Image', 'pdf_artwork'=>'PDF', 'price_display_mode'=>'Price type']
             : ['id'=>'ID', 'min_quantity'=>'Minimum quantity', 'max_quantity'=>'Maximum quantity', 'price'=>'Price', 'delivery_time_days'=>'Days', 'delivery_price'=>'Surcharge', 'delivery_price_type'=>'Surcharge type'];
     }
     public function snapshot(bool $lock = false): array
@@ -67,6 +68,7 @@ final class SupplierSheet
         return ['key'=>'r:'.$r['variation_id'], 'id'=>(string)$r['variation_id'], 'sku'=>(string)$r['SKU'], 'name'=>(string)$r['name'],
             'type_id'=>(string)($r['type_id'] ?? ''), 'parent_key'=>empty($r['parent_id']) ? '' : 'r:'.$r['parent_id'],
             'name_pdf_artwork'=>(string)($r['name_pdf_artwork'] ?? ''), 'image'=>(string)($r['image'] ?? ''), 'pdf_artwork'=>(string)($r['pdf_artwork'] ?? ''),
+            'price_display_mode'=>($r['price_display_mode'] ?? '') ?: 'prices',
             'is_default'=>strcasecmp(trim($r['name'] ?? ''), 'Default') === 0] + $this->common($r);
     }
     private function priceRow(array $r): array
@@ -120,6 +122,7 @@ final class SupplierSheet
             if (!is_string($key) || !preg_match('/^(?:r:[1-9]\d*|n:[a-zA-Z0-9_-]{16,72})$/D', $key)) throw new InvalidArgumentException('Invalid row identifier.');
             if (isset($seen[$key])) { $issue($key, 'id', 'This row is duplicated.', '', null, 'duplicate'); continue; } $seen[$key] = true;
             $old = $base[$key] ?? null;
+            if ($this->kind === 'variations' && !isset($r['price_display_mode'])) $r['price_display_mode'] = $old['price_display_mode'] ?? 'prices';
             if (strpos($key, 'r:') === 0 && !$old) { $issue($key, 'id', 'This record does not exist in this worksheet.', $r['id'] ?? '', null, 'protected'); continue; }
             if (!$old && $this->mappedId($key) !== null) { $issue($key, 'id', 'This row has already been saved. Upload the Excel file again to recognise its ID.', '', null, 'conflict'); continue; }
             foreach (array_keys($this->fields()) as $field) {
@@ -134,8 +137,13 @@ final class SupplierSheet
             }
             $deleted = ($r['_deleted'] ?? false) === true;
             if ($deleted) { $clean[] = $r; continue; }
-            if ($old && $this->unchanged($r, $old)) { $clean[] = $r; continue; }
+            if ($old && $this->unchanged($r, $old) && ($this->kind !== 'prices' || ($draft['mode'] ?? '') === $snapshot['mode'])) { $clean[] = $r; continue; }
             if ($this->kind === 'variations') {
+                if (!isset(PriceType::LABELS[$r['price_display_mode']])) $issue($key, 'price_display_mode', 'Select a valid price type.', $r['price_display_mode'], 'prices');
+                if ($r['price_display_mode'] === 'prices' && $old && $old['price_display_mode'] !== 'prices'
+                    && $this->one('SELECT price_id FROM prices WHERE variation_id=? AND price<0 LIMIT 1', [$old['id']])) {
+                    $issue($key, 'price_display_mode', 'This variation has negative option prices. Update them before switching to a base price.', $r['price_display_mode'], $old['price_display_mode']);
+                }
                 if (trim($r['name']) === '' || mb_strlen($r['name']) > 150) $issue($key, 'name', 'Enter a name between 1 and 150 characters.', $r['name']);
                 if (!($old['is_default'] ?? false) && strcasecmp(trim($r['name']), 'Default') === 0) $issue($key, 'name', 'Default is reserved for the main variation.', $r['name']);
                 if (!($old['is_default'] ?? false) && !in_array($r['type_id'], $types, true)) $issue($key, 'type_id', 'Select a type from the product category.', $r['type_id'], $types[0] ?? null);
@@ -145,7 +153,8 @@ final class SupplierSheet
                 if ($r['min_quantity'] !== '' && $r['max_quantity'] !== '' && is_numeric($r['min_quantity']) && is_numeric($r['max_quantity']) && (float)$r['max_quantity'] < (float)$r['min_quantity']) {
                     $issue($key, 'max_quantity', 'The maximum is less than the minimum. Were the values swapped?', $r['max_quantity'], ['min_quantity'=>$r['max_quantity'], 'max_quantity'=>$r['min_quantity']], 'range');
                 }
-                if (!preg_match('/^\d+(?:\.\d{1,2})?$/D', $r['price']) || (float)$r['price'] > 999999.99) $issue($key, 'price', 'Enter a price between 0 and 999999.99, with up to 2 decimal places.', $r['price'], $this->numericProposal($r['price']));
+                $mode = (string)($draft['mode'] ?? 'prices');
+                if (!PriceType::validAmount($r['price'], $mode) && !($r['price'] === '' && $old && $old['price'] === '')) $issue($key, 'price', PriceType::isExtra($mode) ? 'Enter an option price between -999999.99 and 999999.99, with up to 2 decimal places.' : 'Enter a base price between 0 and 999999.99, with up to 2 decimal places.', $r['price'], $this->numericProposal($r['price'], false, PriceType::isExtra($mode)));
             }
             try { $days = DeliveryPrice::normalizeDays($r['delivery_time_days']); } catch (Throwable $e) { $days = null; $issue($key, 'delivery_time_days', 'Enter whole days between 0 and 65535, or leave blank.', $r['delivery_time_days'], $this->numericProposal($r['delivery_time_days'], true)); }
             try { [$value, $type] = DeliveryPrice::normalize($r['delivery_price'], $r['delivery_price_type']); }
@@ -163,7 +172,10 @@ final class SupplierSheet
             $clean[] = $r;
         }
         // Omission never deletes: preserve records not included in an imported subset.
-        foreach ($base as $key=>$r) if (!isset($seen[$key])) $clean[] = $r;
+        foreach ($base as $key=>$r) if (!isset($seen[$key])) {
+            $clean[] = $r;
+            if ($this->kind === 'prices' && ($draft['mode'] ?? '') === 'prices' && (float)$r['price'] < 0) $issue($key, 'price', 'A negative option price cannot be used as a base price.', $r['price']);
+        }
         $map = array_column($clean, null, 'key');
         if ($this->kind === 'variations') foreach ($clean as $r) {
             if (!empty($r['_deleted']) || ($base[$r['key']]['is_default'] ?? false)) continue;
@@ -185,14 +197,14 @@ final class SupplierSheet
             if (empty($map[$r['key']]['_deleted'])) $issue($r['key'], 'id', 'This child variation will also be deleted. Review and confirm the full deletion.', '', null, 'delete_review');
         }
         if ($deletedKeys && !hash_equals($impact['token'], (string)($draft['delete_token'] ?? ''))) $issue('', 'id', 'Review and confirm all data that will be deleted.', '', null, 'delete_review');
-        if ($this->kind === 'prices' && !in_array($draft['mode'] ?? '', ['prices','variation'], true)) $issue('', 'mode', 'Select where to display the prices.');
+        if ($this->kind === 'prices' && !isset(PriceType::LABELS[$draft['mode'] ?? ''])) $issue('', 'mode', 'Select a valid price type.');
         return ['rows'=>$clean, 'issues'=>$issues, 'impact'=>$impact];
     }
-    private function numericProposal(string $text, bool $integer = false): ?string
+    private function numericProposal(string $text, bool $integer = false, bool $signed = false): ?string
     {
         $value = str_replace(',', '.', trim($text));
         if (!is_numeric($value) || !is_finite((float)$value)) return null;
-        return $integer ? (string)max(0, round((float)$value)) : number_format(max(0, (float)$value), 2, '.', '');
+        return $integer ? (string)max(0, round((float)$value)) : number_format($signed ? (float)$value : max(0, (float)$value), 2, '.', '');
     }
     public function save(array $draft, array $uploads = []): array
     {
@@ -226,8 +238,8 @@ final class SupplierSheet
                 if ($options !== null && $deliveryChanged) { $first = json_decode($options,true)[0] ?? []; $days=$first['days'] ?? null; $value=$first['value'] ?? null; $type=$first['type'] ?? null; }
                 $values = [$days,$value,$type,$options];
                 if ($this->kind === 'variations') {
-                    $sql = 'UPDATE variations SET delivery_time_days=?,delivery_price=?,delivery_price_type=?,delivery_options=?,name=?,type_id=?,parent_id=?,name_pdf_artwork=?';
-                    $values = array_merge($values, [$r['name'], $r['type_id'] === '' ? null : (int)$r['type_id'], $r['parent_key'] === '' ? null : ($ids[$r['parent_key']] ?? null), $r['name_pdf_artwork']]);
+                    $sql = 'UPDATE variations SET delivery_time_days=?,delivery_price=?,delivery_price_type=?,delivery_options=?,name=?,type_id=?,parent_id=?,name_pdf_artwork=?,price_display_mode=?';
+                    $values = array_merge($values, [$r['name'], $r['type_id'] === '' ? null : (int)$r['type_id'], $r['parent_key'] === '' ? null : ($ids[$r['parent_key']] ?? null), $r['name_pdf_artwork'], $r['price_display_mode']]);
                     foreach (['image'=>'image','pdf'=>'pdf_artwork'] as $kind=>$column) if (isset($uploads[$r['key']][$kind])) {
                         $path = SafeUpload::store($uploads[$r['key']][$kind], $kind, $snapshot['product']['sku'], $r['sku']); $stored[] = $path; $sql .= ",$column=?"; $values[] = $path;
                     }

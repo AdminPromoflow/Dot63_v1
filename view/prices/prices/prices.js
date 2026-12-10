@@ -85,8 +85,9 @@ class Prices {
   // ========= Display mode =========
 
   setDisplayIn(value = 'prices') {
-    const normalised = String(value || '').trim().toLowerCase() === 'variation' ? 'variation' : 'prices';
+    const normalised = ['prices', 'variation', 'one_off'].includes(value) ? value : 'prices';
     this.displayIn = normalised;
+    this.list?.querySelectorAll('.price-input').forEach(input => input.min = normalised === 'prices' ? '0' : '-999999.99');
     this.displayInputs.forEach(input => {
       input.checked = input.value === normalised;
     });
@@ -372,7 +373,7 @@ class Prices {
           class="price-input"
           data-id="${esc(row.id)}"
           placeholder="Price"
-          min="0"
+          min="${this.getSelectedDisplayIn() === 'prices' ? '0' : '-999999.99'}"
           step="0.01"
           value="${esc(row.price)}"
           aria-label="Price"
@@ -438,8 +439,8 @@ class Prices {
         const hasMin = mins[i] !== '';
         const hasMax = maxs[i] !== '';
         const prc = Number(prices[i]);
-        if (!Number.isFinite(prc) || prc < 0) {
-          alert('Price must be a non-negative number.');
+        if (!Number.isFinite(prc) || (prc < 0 && this.getSelectedDisplayIn() === 'prices')) {
+          alert('Negative prices are allowed for extras only.');
           return;
         }
         if (hasMin) {
@@ -589,7 +590,7 @@ class Prices {
   }
 
   handleInputChange() {
-    this.displayIn = this.getSelectedDisplayIn();
+    this.setDisplayIn(this.getSelectedDisplayIn());
   }
 
   async makeRequest(url, data, options = {}) {

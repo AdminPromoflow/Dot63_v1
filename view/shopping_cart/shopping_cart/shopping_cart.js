@@ -143,8 +143,11 @@ class ShoppingCart {
       input.dataset.savedQuantity = String(data.quantity);
       input.max = String(data.max_quantity || input.max || 999999);
       item.dataset.unitPrice = String(data.price_per_unit);
+      item.dataset.extrasPerDesign = String(data.extras_per_design || 0);
       const unitPrice = item.querySelector(".cart-unit-price");
       if (unitPrice) unitPrice.textContent = `${this.formatCurrency(data.price_per_unit)} each`;
+      const designPrice = item.querySelector(".cart-design-price");
+      if (designPrice) { designPrice.hidden = !Number(data.extras_per_design); designPrice.textContent = `${this.formatCurrency(data.extras_per_design || 0)} per design`; }
       this.updateItemTotal(item);
       this.calculateTotals();
       if (this.promoCode) await this.applyPromoCode();
@@ -165,7 +168,7 @@ class ShoppingCart {
     const input = item.querySelector(".quantity-input");
     const lineTotalElement = item.querySelector(".cart-line-total");
     if (!input || !lineTotalElement) return false;
-    const lineTotal = this.getValidNumber(item.dataset.unitPrice, 0) * this.getValidNumber(input.value, 1);
+    const lineTotal = this.getValidNumber(item.dataset.unitPrice, 0) * this.getValidNumber(input.value, 1) + this.getValidNumber(item.dataset.extrasPerDesign, 0);
     lineTotalElement.textContent = this.formatCurrency(lineTotal);
     return true;
   }
@@ -174,7 +177,7 @@ class ShoppingCart {
     let subtotal = 0;
     this.getCartItems().forEach(item => {
       const quantity = this.getValidNumber(item.querySelector(".quantity-input")?.value, 1);
-      subtotal += this.getValidNumber(item.dataset.unitPrice, 0) * quantity;
+      subtotal += this.getValidNumber(item.dataset.unitPrice, 0) * quantity + this.getValidNumber(item.dataset.extrasPerDesign, 0);
     });
     this.deliveryPrice = this.calculateDelivery(subtotal);
     let discount = 0;

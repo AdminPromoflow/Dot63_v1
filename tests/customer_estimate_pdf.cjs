@@ -257,7 +257,7 @@ const file = name => path.join(output, `dot63-estimate-${name}`);
     for (let index = 0; index < 10; index++) {
       for (let tier = 0; tier < 4; tier++) assert(dense.text.includes(`£${(index * 10 + tier + .99).toFixed(2)}`));
     }
-    assert.equal((dense.text.replace(/\s+/g, ' ').match(/Selected option Quantity range Unit price \(GBP\)/g) || []).length, 1, 'Use a single table header');
+    assert.equal((dense.text.replace(/\s+/g, ' ').match(/Selected option Quantity range Price \(GBP\)/g) || []).length, 1, 'Use a single table header');
     console.log('PASS: one-sheet quantity tables, every row retained, long labels wrapped and no text outside page margins.');
     await page.locator('#quantity_input').fill('150');
     await page.locator('.estimate-download').screenshot({path: file('desktop.png')});

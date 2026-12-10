@@ -331,10 +331,10 @@ export class VariationsController {
     const preferredLabel = this.preferredOptions.get(this.normalizeOptionText(group.dataset.typeName));
     const preferredLabelButton = preferredLabel ? buttons.find(button => this.normalizeOptionText(button.dataset.variationLabel) === this.normalizeOptionText(preferredLabel)) : null;
     // Para un tipo que no vino en el enlace se usa la primera opción. La excepción
-    // son los extras: si price_display_mode="variation", evitamos agregar un coste
+    // son los extras por unidad o diseño: evitamos agregar un coste
     // implícito eligiendo primero una opción sin precio o con precio cero.
     const freeExtraButton = buttons.find(button => {
-      if (button.dataset.priceDisplayMode !== "variation") return false;
+      if (!["variation", "one_off"].includes(button.dataset.priceDisplayMode)) return false;
       const row = this.rowCache.get(String(button.dataset.variationId));
       return this.isFreeExtra(row);
     });
@@ -350,7 +350,7 @@ export class VariationsController {
     const prices = Array.isArray(row?.prices) ? row.prices : [];
     const quantity = Number(this.store.selectedQuantity);
     if (!Number.isFinite(quantity) || quantity <= 0) {
-      return prices.length === 0 || prices.every(price => Number(price?.price) <= 0);
+      return prices.length === 0 || prices.every(price => Number(price?.price) === 0);
     }
     const applicablePrice = prices.find(price => {
       const min = Number(price?.min_quantity);
@@ -359,11 +359,11 @@ export class VariationsController {
       const hasOpenMaximum = max === null || !Number.isFinite(max) || max <= 0;
       return Number.isFinite(min) && quantity >= min && (hasOpenMaximum || quantity <= max);
     });
-    if (applicablePrice) return Number(applicablePrice.price) <= 0;
+    if (applicablePrice) return Number(applicablePrice.price) === 0;
 
     // [Customer 6.7.3] Un hueco entre rangos configurados no significa que la opción sea gratis.
     // Solo se considera gratis cuando todos sus precios configurados son cero.
-    return prices.every(price => Number(price?.price) <= 0);
+    return prices.every(price => Number(price?.price) === 0);
   }
 
   markSelected(button) {

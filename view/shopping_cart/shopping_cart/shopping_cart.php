@@ -88,10 +88,11 @@ $emptyLinkLabel = $isCartAuthenticated ? 'Browse products' : 'Log in';
             $maxQuantity = max(1, (int)($item['max_quantity'] ?? 999));
             $unitPrice = max(0, (float)($item['unit_price'] ?? 0));
             $variations = isset($item['variations']) && is_array($item['variations']) ? $item['variations'] : [];
-            $lineTotal = $quantity * $unitPrice;
+            $extrasPerDesign = (float)($item['extras_per_design'] ?? 0);
+            $lineTotal = $quantity * $unitPrice + $extrasPerDesign;
             ?>
 
-            <article class="cart-item" data-cart-id="<?= $cartId ?>" data-sku="<?= shoppingCartEscape($sku) ?>" data-unit-price="<?= shoppingCartEscape($unitPrice) ?>">
+            <article class="cart-item" data-cart-id="<?= $cartId ?>" data-sku="<?= shoppingCartEscape($sku) ?>" data-unit-price="<?= shoppingCartEscape($unitPrice) ?>" data-extras-per-design="<?= shoppingCartEscape($extrasPerDesign) ?>">
 
               <div class="cart-item-image-wrapper">
                 <img class="cart-item-image" src="<?= shoppingCartEscape($image) ?>" alt="<?= shoppingCartEscape($name) ?>" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='../preview_product_customers/img/icon_product.png'">
@@ -156,6 +157,7 @@ $emptyLinkLabel = $isCartAuthenticated ? 'Browse products' : 'Log in';
 
                   <div class="cart-item-price-information">
                     <span class="cart-unit-price"><?= shoppingCartCurrency($unitPrice) ?> each</span>
+                    <small class="cart-design-price" <?= $extrasPerDesign == 0 ? 'hidden' : '' ?>><?= shoppingCartCurrency($extrasPerDesign) ?> per design</small>
                     <strong class="cart-line-total"><?= shoppingCartCurrency($lineTotal) ?></strong>
                   </div>
 

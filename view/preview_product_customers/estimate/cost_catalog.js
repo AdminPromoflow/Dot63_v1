@@ -26,18 +26,18 @@ export function buildCostCatalog(payload, selection) {
   }
   // Match the configurator: the last selected base-price source replaces any
   // inherited base table. Selected extras keep all of their own quantity tiers.
-  const baseId = ids.slice().reverse().find(id => variations.get(id).mode !== "variation" && groupedPrices.get(id)?.length);
+  const baseId = ids.slice().reverse().find(id => variations.get(id).mode === "prices" && groupedPrices.get(id)?.length);
   const selectedOptions = new Map((selection.options || []).map(option => [Number(option.id), option]));
   const entries = ids.filter(id => id !== selection.rootVariationId || id === baseId || ids.length === 1).map(id => {
     const variation = variations.get(id);
     const option = selectedOptions.get(id);
     const isRoot = id === selection.rootVariationId;
-    const mode = variation.mode === "variation" ? "variation" : "prices";
+    const mode = ["variation", "one_off"].includes(variation.mode) ? variation.mode : "prices";
     return {
       id,
       name: isRoot ? "Base product" : option?.type ? `${option.type}: ${option.name}` : String(option?.name || variation.name || "Option"),
       mode,
-      prices: (mode === "variation" || id === baseId ? groupedPrices.get(id) || [] : [])
+      prices: (mode !== "prices" || id === baseId ? groupedPrices.get(id) || [] : [])
         .slice().sort((a, b) => Number(a.min) - Number(b.min) || Number(a.id) - Number(b.id))
     };
   });

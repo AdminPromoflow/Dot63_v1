@@ -1,6 +1,6 @@
 let assetsPromise;
 const assetUrl = path => new URL(`../../global/vendor/${path}`, import.meta.url).href;
-const money = value => `£${Number(value).toLocaleString("en-GB", {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
+const money = value => `${Number(value) < 0 ? "−" : ""}£${Math.abs(Number(value)).toLocaleString("en-GB", {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
 const clean = value => String(value ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").trim();
 
 async function fontData(name) {
@@ -95,7 +95,7 @@ async function createProductPdf(estimate, quantityPrices = false) {
     paragraph(title, 12, true);
   };
   const columns = [40, 66, 34, 34];
-  const headings = ["Option", "Selected value", "Extra / unit", "Extra total"];
+  const headings = ["Option", "Selected value", "Extra rate", "Extra total"];
   const tableHeader = () => {
     doc.setFillColor(238, 242, 247);
     doc.rect(left, y, width, 10, "F");
@@ -157,14 +157,15 @@ async function createProductPdf(estimate, quantityPrices = false) {
     if (estimate.options.length) {
       tableHeader();
       estimate.options.forEach(option => optionRow([
-        option.type, option.name, option.extra > 0 ? money(option.extra) : "Included", money(option.total)
+        option.type, option.name, option.extra !== 0 ? `${money(option.extra)}${option.mode === "one_off" ? " / design" : " / unit"}` : "Included", money(option.total)
       ]));
     } else {
       paragraph("This product has no additional selectable options.");
     }
     section("Cost summary");
     amountRow(`Base product (${estimate.quantity.toLocaleString("en-GB")} × ${money(estimate.basePrice)})`, estimate.baseTotal);
-    amountRow(`Selected extras (${money(estimate.extrasPerUnit)} per unit)`, estimate.extrasTotal);
+    amountRow(`Extras per unit (${money(estimate.extrasPerUnit)} × ${estimate.quantity.toLocaleString("en-GB")})`, estimate.extrasPerUnit * estimate.quantity);
+    if (estimate.extrasPerDesign) amountRow("Extras per design (1 design)", estimate.extrasPerDesign);
     amountRow(estimate.delivery ? `Delivery (${estimate.delivery.days} working days)` : "Delivery surcharge (not configured)", estimate.deliveryTotal);
     amountRow("Estimated total (GBP)", estimate.total, true);
     if (estimate.delivery?.breakdown.length) {
@@ -207,13 +208,13 @@ function createQuantityTablePdf(doc, catalog) {
     const product = wrap(catalog.product.name || "Product", width, 16, true);
     const metadata = wrap(`SKU: ${catalog.product.sku}${catalog.product.supplier ? `  |  Supplier: ${catalog.product.supplier}` : ""}`, width, 9);
     const prepared = wrap(`Prepared: ${new Date(catalog.createdAt).toLocaleString("en-GB")}  |  ${catalog.priceCount} quantity tiers`, width, 9);
-    const description = wrap("Quantity ranges for the selected options. Prices are per unit in GBP.", width, 9);
+    const description = wrap("Quantity ranges for the selected options. Prices are in GBP; charges per design are labelled.", width, 9);
     const tableTop = 32 + product.length * 6.8 + 2 + metadata.length * 4 + prepared.length * 4 + 2 + description.length * 4 + 4;
     const groups = catalog.entries.map(entry => {
       const label = wrap(entry.name, columns[0] - padding * 2, size, true);
-      const caption = entry.prices.length ? (entry.mode === "variation" ? "Extra per unit" : "Base price per unit") : "";
+      const caption = entry.prices.length ? (entry.mode === "one_off" ? "Extra per design (charged once)" : entry.mode === "variation" ? "Extra per unit" : "Base price per unit") : "";
       const rows = (entry.prices.length ? entry.prices : [null]).map(price => {
-        let quantity = "-", amount = entry.mode === "variation" ? "No extra charge" : "No separate price";
+        let quantity = "-", amount = entry.mode !== "prices" ? "No extra charge" : "No separate price";
         if (price) {
           const min = Number(price.min).toLocaleString("en-GB");
           quantity = Number(price.max) > 0 ? `${min} - ${Number(price.max).toLocaleString("en-GB")}` : `${min}+`;
@@ -278,7 +279,7 @@ function createQuantityTablePdf(doc, catalog) {
   doc.setFillColor(238, 242, 247);
   doc.rect(margin, tableTop, width, 9, "F");
   let x = margin;
-  ["Selected option", "Quantity range", "Unit price (GBP)"].forEach((heading, index) => {
+  ["Selected option", "Quantity range", "Price (GBP)"].forEach((heading, index) => {
     textLines(heading, x + padding, tableTop + 6, size, true);
     x += columns[index];
   });

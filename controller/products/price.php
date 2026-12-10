@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/../../model/price_type.php';
 require_once __DIR__ . "/../security/catalog_access.php";
 /**
  * =====================================================
@@ -157,6 +158,7 @@ class Price {
 
        $pdo = $connection->getConnection();
        try {
+           if (!isset(PriceType::LABELS[$price_display_mode])) throw new InvalidArgumentException('Select a valid price type.');
            DeliveryPrice::requireColumns($pdo, 'prices');
            $price->setSKUVariation($skuVariation);
            $previousOptions = [];
@@ -172,8 +174,8 @@ class Price {
            foreach ($pricesA as $i => $value) {
                $days[$i] = DeliveryPrice::normalizeDays($days[$i] ?? null);
                $delivery[$i] = DeliveryPrice::normalize($values[$i] ?? null, $types[$i] ?? null);
-               if (!is_scalar($value) || !is_numeric($value) || !is_finite((float)$value) || (float)$value < 0) {
-                   throw new InvalidArgumentException('Price must be a non-negative number.');
+               if (!PriceType::validAmount($value, $price_display_mode)) {
+                   throw new InvalidArgumentException('Enter a price with up to 2 decimal places. Negative values are allowed for extras only.');
                }
                foreach ([$mins[$i], $maxs[$i]] as $qty) {
                    if ($qty !== '' && $qty !== null && (!is_scalar($qty) || !ctype_digit((string)$qty))) {
@@ -191,6 +193,9 @@ class Price {
            if (!$variationId) throw new InvalidArgumentException('Variation not found.');
            $existing = [];
            foreach ($price->getPricesBySKUVariation() as $row) $existing[(string)$row['price_id']] = $row;
+           if ($price_display_mode === 'prices') foreach ($existing as $oldId => $oldRow) {
+               if (!in_array((string)$oldId, array_map('strval', $ids), true) && (float)$oldRow['price'] < 0) throw new InvalidArgumentException('Update negative option prices before switching to a base price.');
+           }
            $variation->setSKUVariation($skuVariation);
            $variation->setPriceDisplayMode($price_display_mode);
            $modeResult = $variation->updatePriceDisplayMode();

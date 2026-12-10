@@ -1,0 +1,113 @@
+<div id="product-variation-preview" class="viz-dotted-background">
+  <style>
+    #product-variation-preview{color-scheme:light dark;font:14px/1.45 system-ui,sans-serif;color:light-dark(#202735,#e5e9f1);--pv-bg:light-dark(#fff,#20252e);--pv-line:light-dark(#dce2e9,#414957);--pv-soft:light-dark(#f4f6f9,#292f39);--pv-selected:light-dark(#e8efff,#263b60);--pv-accent:light-dark(#2459ae,#b2ccff);padding:12px;box-sizing:border-box}
+    #product-variation-preview *{box-sizing:border-box}
+    #product-variation-preview .pv-window{background:var(--pv-bg);border:1px solid var(--pv-line);border-radius:10px;overflow:hidden}
+    #product-variation-preview .pv-top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 16px;border-bottom:1px solid var(--pv-line)}
+    #product-variation-preview .pv-title{font-weight:500}
+    #product-variation-preview .pv-label{font-size:12px;color:light-dark(#576374,#b7c2d2)}
+    #product-variation-preview .pv-sheet{padding:12px;overflow-x:auto}
+    #product-variation-preview table{width:100%;border-collapse:collapse;table-layout:fixed}
+    #product-variation-preview th{background:var(--pv-soft);text-align:left;font-weight:500;padding:9px;border:1px solid var(--pv-line)}
+    #product-variation-preview td{border:1px solid var(--pv-line);padding:4px;vertical-align:top}
+    #product-variation-preview button,#product-variation-preview input,#product-variation-preview select{font:inherit;color:inherit}
+    #product-variation-preview button{border:1px solid var(--pv-line);border-radius:6px;background:var(--pv-bg);padding:7px 10px;min-height:36px;cursor:pointer}
+    #product-variation-preview button:hover{background:var(--pv-soft)}
+    #product-variation-preview button:disabled{opacity:.45;cursor:default}
+    #product-variation-preview button:focus-visible,#product-variation-preview input:focus-visible,#product-variation-preview select:focus-visible{outline:2px solid var(--pv-accent);outline-offset:2px}
+    #product-variation-preview .pv-cell{width:100%;text-align:left;border-color:transparent;display:flex;justify-content:space-between;gap:6px;overflow-wrap:anywhere}
+    #product-variation-preview .pv-cell[aria-pressed=true],#product-variation-preview .pv-node[aria-pressed=true]{background:var(--pv-selected);color:var(--pv-accent);border-color:var(--pv-accent)}
+    #product-variation-preview .pv-panel{margin:0 12px 12px;border:1px solid var(--pv-line);border-radius:8px;background:var(--pv-bg)}
+    #product-variation-preview .pv-panel[hidden]{display:none}
+    #product-variation-preview .pv-panel-head{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 12px;background:var(--pv-soft);border-radius:8px 8px 0 0}
+    #product-variation-preview .pv-content{display:grid;grid-template-columns:1fr 1fr;gap:18px;padding:12px}
+    #product-variation-preview ul{list-style:none;padding:0;margin:0}
+    #product-variation-preview ul ul{margin-left:14px;padding-left:10px;border-left:1px solid var(--pv-line)}
+    #product-variation-preview li{margin:4px 0}
+    #product-variation-preview .pv-node{width:100%;text-align:left;border-color:transparent;overflow-wrap:anywhere}
+    #product-variation-preview .pv-editor{display:flex;flex-direction:column;gap:10px;min-width:0}
+    #product-variation-preview label{display:flex;flex-direction:column;gap:4px}
+    #product-variation-preview input,#product-variation-preview select{width:100%;min-width:0;padding:8px;border:1px solid var(--pv-line);border-radius:6px;background:var(--pv-bg)}
+    #product-variation-preview .pv-actions{display:flex;gap:6px;flex-wrap:wrap}
+    #product-variation-preview .pv-primary{background:var(--pv-accent);color:light-dark(#fff,#182234);border-color:var(--pv-accent)}
+    #product-variation-preview .pv-primary:hover{background:var(--pv-accent)}
+    #product-variation-preview .pv-status{padding:10px 14px;border-top:1px solid var(--pv-line);font-size:12px;overflow-wrap:anywhere}
+    @media(max-width:520px){#product-variation-preview{padding:4px}#product-variation-preview .pv-content{grid-template-columns:1fr}#product-variation-preview th{padding:7px}#product-variation-preview .pv-sheet{padding:8px}#product-variation-preview .pv-panel{margin:0 8px 8px}#product-variation-preview button{min-height:44px}#product-variation-preview input{font-size:16px}}
+  </style>
+  <section class="pv-window" aria-label="Propuesta de columnas por generación y selector jerárquico">
+    <div class="pv-top"><span class="pv-title">Variaciones · Camiseta</span><span class="pv-label">Maqueta</span></div>
+    <div class="pv-sheet">
+      <table aria-label="Variaciones organizadas por generación"><thead><tr id="pv-columns"><th>Default</th><th>Hijas</th><th>Nietas</th></tr></thead><tbody id="pv-rows"></tbody></table>
+    </div>
+    <section id="pv-panel" class="pv-panel" aria-label="Selector de variaciones">
+      <div class="pv-panel-head"><span class="pv-title">Todas las variaciones</span><button type="button" id="pv-close">Cerrar</button></div>
+      <div class="pv-content">
+        <ul id="pv-tree" aria-label="Jerarquía de variaciones"></ul>
+        <div class="pv-editor">
+          <div><span class="pv-label">Variación seleccionada</span><div id="pv-path" class="pv-title"></div></div>
+          <label>Nombre<input id="pv-name" type="text" maxlength="60" autocomplete="off"></label>
+          <div class="pv-actions"><button type="button" id="pv-edit">Aplicar nombre</button><button type="button" id="pv-select" class="pv-primary">Seleccionar</button></div>
+          <span class="pv-label">Orden dentro del mismo padre</span>
+          <div class="pv-actions"><button type="button" id="pv-up">↑ Subir</button><button type="button" id="pv-down">↓ Bajar</button></div>
+          <label>Padre<select id="pv-parent" aria-label="Nuevo padre de la variación"></select></label>
+          <div class="pv-actions"><button type="button" id="pv-move">Cambiar de padre</button></div>
+        </div>
+      </div>
+    </section>
+    <div class="pv-status" id="pv-status" aria-live="polite">Borrador de ejemplo · Roja seleccionada</div>
+  </section>
+</div>
+<script>
+(() => {
+  const root=document.getElementById('product-variation-preview');
+  const el=id=>root.querySelector('#'+id);
+  const original=[{id:'default',parent:null,name:'Default',order:0},{id:'red',parent:'default',name:'Roja',order:0},{id:'red-s',parent:'red',name:'S',order:0},{id:'red-m',parent:'red',name:'M',order:1},{id:'blue',parent:'default',name:'Azul',order:1},{id:'blue-s',parent:'blue',name:'S',order:0}];
+  let nodes=original.map(n=>({...n})),active='red',inspected='red',open=true;
+  const node=id=>nodes.find(n=>n.id===id);
+  const children=id=>nodes.filter(n=>n.parent===id).sort((a,b)=>a.order-b.order);
+  const path=id=>{const result=[],seen=new Set();let n=node(id);while(n&&!seen.has(n.id)){seen.add(n.id);result.unshift(n);n=node(n.parent);}return result;};
+  function restore(value){
+    const data=value?.privateContent;
+    if(!data||!['variation-selector-v1','variation-selector-v2'].includes(data.kind)||!Array.isArray(data.nodes)||data.nodes.length!==original.length)return;
+    if(!original.every(o=>data.nodes.some(n=>n.id===o.id&&typeof n.name==='string'&&n.name.trim()&&n.name.length<=60&&Number.isFinite(n.order))))return;
+    const byId=new Map(data.nodes.map(n=>[n.id,n]));
+    if(byId.get('default').parent!==null)return;
+    for(const n of data.nodes){let current=n;const visited=new Set();while(current.id!=='default'){if(visited.has(current.id)||!byId.has(current.parent))return;visited.add(current.id);current=byId.get(current.parent);}}
+    nodes=data.nodes.map(n=>({...n}));active=node(data.active)?data.active:'red';inspected=node(data.inspected)?data.inspected:active;open=data.open!==false;
+  }
+  function save(){
+    if(typeof window.openai?.setWidgetState==='function')window.openai.setWidgetState({modelContent:{maqueta:'Selector jerárquico con orden y cambio de padre',seleccion:path(active).map(n=>n.name).join(' → '),jerarquia:nodes.map(n=>({nombre:n.name,padre:node(n.parent)?.name||null,orden:n.order}))},privateContent:{kind:'variation-selector-v2',nodes,active,inspected,open}}).catch(()=>{});
+  }
+  function status(text){el('pv-status').textContent='Borrador de ejemplo · '+text;}
+  function button(n,cls){const btn=document.createElement('button');btn.type='button';btn.className=cls;btn.setAttribute('aria-pressed',String((cls==='pv-cell'?active:inspected)===n.id));btn.textContent=n.name;btn.setAttribute('aria-label','Abrir '+path(n.id).map(x=>x.name).join(' → '));return btn;}
+  function render(){
+    const tbody=el('pv-rows');tbody.replaceChildren();
+    const levels=Math.max(3,...nodes.map(n=>path(n.id).length));
+    const columns=el('pv-columns');columns.replaceChildren();
+    for(let i=0;i<levels;i++){const th=document.createElement('th');th.textContent=['Default','Hijas','Nietas','Bisnietas'][i]||'Nivel '+i;columns.append(th);}
+    root.querySelector('table').style.minWidth=levels*100+'px';
+    function row(n){
+      const tr=document.createElement('tr'),parts=path(n.id);
+      for(let i=0;i<levels;i++){const td=document.createElement('td');if(parts[i]){const current=parts[i],btn=button(current,'pv-cell');const arrow=document.createElement('span');arrow.textContent='⌄';arrow.setAttribute('aria-hidden','true');btn.append(arrow);btn.addEventListener('click',()=>{active=current.id;inspected=current.id;open=true;render();status('Selector abierto para '+current.name);save();});td.append(btn);}else{td.textContent='—';}tr.append(td);}tbody.append(tr);children(n.id).forEach(row);
+    }
+    row(node('default'));
+    const tree=el('pv-tree');tree.replaceChildren();
+    function branch(n,parent){const li=document.createElement('li'),btn=button(n,'pv-node');btn.addEventListener('click',()=>{inspected=n.id;render();status('Editando '+path(n.id).map(x=>x.name).join(' → '));save();});li.append(btn);const kids=children(n.id);if(kids.length){const ul=document.createElement('ul');kids.forEach(k=>branch(k,ul));li.append(ul);}parent.append(li);}
+    branch(node('default'),tree);
+    const selected=node(inspected),siblings=children(selected.parent),index=siblings.findIndex(n=>n.id===inspected);
+    el('pv-panel').hidden=!open;el('pv-path').textContent=path(inspected).map(n=>n.name).join(' → ');el('pv-name').value=selected.name;el('pv-name').disabled=inspected==='default';el('pv-edit').disabled=inspected==='default';el('pv-up').disabled=inspected==='default'||index<=0;el('pv-down').disabled=inspected==='default'||index>=siblings.length-1;
+    const parents=el('pv-parent');parents.replaceChildren();
+    function parentOption(n){if(path(n.id).some(a=>a.id===inspected))return;const option=document.createElement('option');option.value=n.id;option.textContent=path(n.id).map(a=>a.name).join(' → ');parents.append(option);children(n.id).forEach(parentOption);}
+    parentOption(node('default'));parents.disabled=inspected==='default';parents.value=selected.parent||'';el('pv-move').disabled=true;
+  }
+  function reorder(delta){const selected=node(inspected),siblings=children(selected.parent),index=siblings.findIndex(n=>n.id===inspected),target=index+delta;if(inspected==='default'||target<0||target>=siblings.length)return;[siblings[index],siblings[target]]=[siblings[target],siblings[index]];siblings.forEach((n,i)=>{n.order=i;});render();status(selected.name+' cambió de orden; conserva su padre y sus hijas');save();}
+  el('pv-up').addEventListener('click',()=>reorder(-1));el('pv-down').addEventListener('click',()=>reorder(1));
+  el('pv-parent').addEventListener('change',()=>{el('pv-move').disabled=inspected==='default'||el('pv-parent').value===node(inspected).parent;});
+  el('pv-move').addEventListener('click',()=>{const selected=node(inspected),next=node(el('pv-parent').value);if(!next||inspected==='default'||path(next.id).some(n=>n.id===inspected)||selected.parent===next.id)return;selected.order=children(next.id).length?Math.max(...children(next.id).map(n=>n.order))+1:0;selected.parent=next.id;render();status(selected.name+' ahora depende de '+next.name+'; conserva sus hijas');save();});
+  el('pv-edit').addEventListener('click',()=>{const value=el('pv-name').value.trim();if(!value){status('El nombre es obligatorio');el('pv-name').focus();return;}node(inspected).name=value;render();status('Nombre actualizado en todas sus apariciones');save();});
+  el('pv-select').addEventListener('click',()=>{active=inspected;open=false;render();status('Seleccionada '+path(active).map(n=>n.name).join(' → '));save();});
+  el('pv-close').addEventListener('click',()=>{open=false;render();status('Selector cerrado');save();});
+  restore(window.openai?.widgetState);render();
+  window.addEventListener('openai:set_globals',event=>{if(event.detail?.globals?.widgetState){restore(event.detail.globals.widgetState);render();}});
+})();
+</script>

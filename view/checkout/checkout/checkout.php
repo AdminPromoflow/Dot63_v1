@@ -350,7 +350,7 @@ $defaultLastName = (string)($nameParts[1] ?? '');
                 <?php
                 $itemName = trim((string)($item['name'] ?? 'Product'));
                 $itemQuantity = max(1, (int)($item['quantity'] ?? 1));
-                $itemTotal = $itemQuantity * max(0, (float)($item['unit_price'] ?? 0));
+                $itemTotal = max(0, (float)($item['subtotal'] ?? 0));
                 ?>
                 <article class="summary-product">
                   <div class="summary-product-image">

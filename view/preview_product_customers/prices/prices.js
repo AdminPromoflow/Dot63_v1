@@ -23,6 +23,7 @@ export class PricesController {
       unit: document.getElementById("bb_unit"),
       quantity: document.getElementById("bb_unit_quantity"),
       unitTotal: document.getElementById("bb_unit_total"),
+      extraLabel: document.getElementById("bb_extra_label"),
       extraUnit: document.getElementById("bb_extra_unit"),
       extraQuantity: document.getElementById("bb_extra_quantity"),
       extraTotal: document.getElementById("bb_extra_total"),
@@ -160,21 +161,23 @@ export class PricesController {
       this.resetVariationPriceOptions();
 
       // [Customer 8.3.4] Un Map resuelve extras y un Set distingue precio cero de rango inexistente.
-      const priceById = new Map((result.prices || []).map(row => [String(row.variation_id), Number(row.price)]));
+      const priceById = new Map((result.prices || []).map(row => [String(row.variation_id), row]));
       const pricedVariationIds = new Set((result.priced_variation_ids || []).map(id => String(id)));
       for (const button of buttons) {
         const variationId = String(button.dataset.variationId);
         const hasApplicablePrice = priceById.has(variationId);
-        const extra = priceById.get(variationId);
+        const priceRow = priceById.get(variationId);
+        const extra = Number(priceRow?.price);
         if (hasApplicablePrice && Number.isFinite(extra)) {
-          button.dataset.extraPrice = String(Math.max(0, extra));
-          if (extra > 0) {
+          button.dataset.extraPrice = String(extra);
+          button.dataset.extraPriceType = priceRow.price_display_mode || button.dataset.priceDisplayMode;
+          if (extra !== 0) {
             const label = document.createElement("span");
             label.className = "opt-price-extra";
-            label.textContent = `+£${this.formatMoney(extra)} each`;
+            label.textContent = `${extra < 0 ? "−" : "+"}£${this.formatMoney(Math.abs(extra))} ${button.dataset.extraPriceType === "one_off" ? "per design" : "each"}`;
             button.appendChild(label);
           }
-        } else if (button.dataset.priceDisplayMode === "variation" && pricedVariationIds.has(variationId)) {
+        } else if (["variation", "one_off"].includes(button.dataset.priceDisplayMode) && pricedVariationIds.has(variationId)) {
           // [Customer 8.3.5] Esta opción sí tiene precios configurados, pero ninguno cubre la cantidad elegida.
           button.classList.add("is-price-unavailable");
           button.disabled = true;
@@ -183,7 +186,7 @@ export class PricesController {
           label.className = "opt-price-extra is-unavailable";
           label.textContent = "Unavailable";
           button.appendChild(label);
-        } else if (button.dataset.priceDisplayMode === "variation") {
+        } else if (["variation", "one_off"].includes(button.dataset.priceDisplayMode)) {
           button.dataset.extraPrice = "0";
         }
       }
@@ -197,21 +200,24 @@ export class PricesController {
   }
 
   updateSummary() {
-    // [Customer 8.4] Se suman precio base y extras por unidad, luego se multiplican por cantidad.
+    // [Customer 8.4] Base y extras por unidad se multiplican por cantidad; los extras por diseño se suman una vez.
     const quantity = Number(this.store.selectedQuantity);
     const basePrice = Number(this.store.selectedPrice);
     const hasPrice = Number.isFinite(quantity) && quantity > 0 && this.store.selectedPrice !== null && Number.isFinite(basePrice);
     let extrasPerUnit = 0;
+    let extrasPerDesign = 0;
     const selectedOptions = Array.from(document.querySelectorAll("#wrap-variations-group .var-option.is-selected"));
     const hasUnavailableSelection = selectedOptions.some(button => button.classList.contains("is-price-unavailable"));
     selectedOptions.forEach(button => {
       const value = Number(button.dataset.extraPrice);
-      if (Number.isFinite(value)) extrasPerUnit += value;
+      if (!Number.isFinite(value)) return;
+      if ((button.dataset.extraPriceType || button.dataset.priceDisplayMode) === "one_off") extrasPerDesign += value;
+      else extrasPerUnit += value;
     });
     const safeQuantity = hasPrice ? quantity : 0;
     const safeBase = hasPrice ? basePrice : 0;
     const baseTotal = safeBase * safeQuantity;
-    const extrasTotal = extrasPerUnit * safeQuantity;
+    const extrasTotal = extrasPerUnit * safeQuantity + extrasPerDesign;
     const subtotalPence = Math.round((baseTotal + extrasTotal) * 100);
     const deliveryResult = commonDelivery(this.store.deliveryCatalog, (this.store.getSelectedVariationIds?.() || []), this.store.selectedPriceId, safeQuantity, subtotalPence);
     const chosen = renderDelivery(this.deliveryOptions?.querySelector('.delivery-options-list'), deliveryResult, this.store.selectedDelivery);
@@ -226,9 +232,13 @@ export class PricesController {
     this.setText(this.elements.unit, hasPrice ? `£${this.formatMoney(safeBase)}` : "—");
     this.setText(this.elements.quantity, hasPrice ? safeQuantity.toLocaleString("en-GB") : "—");
     this.setText(this.elements.unitTotal, hasPrice ? `£${this.formatMoney(baseTotal)}` : "—");
-    this.setText(this.elements.extraUnit, hasPrice && !hasUnavailableSelection ? `£${this.formatMoney(extrasPerUnit)}` : "—");
-    this.setText(this.elements.extraQuantity, hasPrice && !hasUnavailableSelection && extrasPerUnit > 0 ? safeQuantity.toLocaleString("en-GB") : "—");
-    this.setText(this.elements.extraTotal, hasPrice && !hasUnavailableSelection ? `£${this.formatMoney(extrasTotal)}` : "—");
+    const money = value => `${value < 0 ? "−" : ""}£${this.formatMoney(Math.abs(value))}`;
+    const mixedExtras = extrasPerUnit !== 0 && extrasPerDesign !== 0;
+    this.setText(this.elements.extraLabel, mixedExtras ? "Extras rates" : extrasPerDesign !== 0 ? "Extras per design" : "Extras per unit");
+    const extraRates = mixedExtras ? `${money(extrasPerUnit)} / unit + ${money(extrasPerDesign)} / design` : money(extrasPerDesign || extrasPerUnit);
+    this.setText(this.elements.extraUnit, hasPrice && !hasUnavailableSelection ? extraRates : "—");
+    this.setText(this.elements.extraQuantity, hasPrice && !hasUnavailableSelection && (extrasPerUnit !== 0 || extrasPerDesign !== 0) ? `${extrasPerUnit !== 0 ? safeQuantity.toLocaleString("en-GB") + " units" : ""}${extrasPerUnit !== 0 && extrasPerDesign !== 0 ? " + " : ""}${extrasPerDesign !== 0 ? "1 design" : ""}` : "—");
+    this.setText(this.elements.extraTotal, hasPrice && !hasUnavailableSelection ? money(extrasTotal) : "—");
     this.setText(this.elements.deliveryPercentage, chosen ? `(${chosen.days} working days)` : "");
     this.setText(this.elements.deliverySurcharge, hasPrice && !hasUnavailableSelection ? `£${this.formatMoney(deliverySurcharge)}` : "—");
     this.setText(this.elements.total, hasPrice && !hasUnavailableSelection && !deliveryUnavailable ? `£${this.formatMoney(total)}` : "—");
@@ -238,10 +248,12 @@ export class PricesController {
 
     // [Customer 8.5] Solo una combinación con precio base, price_id y extras disponibles queda lista.
     this.onSummaryChange({
-      ready: hasPrice && !hasUnavailableSelection && !deliveryUnavailable && Number(this.store.selectedPriceId) > 0,
+      ready: hasPrice && !hasUnavailableSelection && !deliveryUnavailable && total >= 0 && safeBase + extrasPerUnit >= 0 && Number(this.store.selectedPriceId) > 0,
       quantity: safeQuantity,
       basePrice: safeBase,
       extrasPerUnit,
+      extrasPerDesign,
+      extrasTotal,
       deliveryOption: chosen ? String(chosen.key ?? chosen.days) : null,
       deliveryPercentage,
       deliverySurcharge,
@@ -254,6 +266,7 @@ export class PricesController {
     document.querySelectorAll("#wrap-variations-group .opt-price-extra").forEach(node => node.remove());
     document.querySelectorAll("#wrap-variations-group .var-option").forEach(button => {
       delete button.dataset.extraPrice;
+      delete button.dataset.extraPriceType;
       button.classList.remove("is-price-unavailable");
       button.disabled = false;
       button.removeAttribute("title");

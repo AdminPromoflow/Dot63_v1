@@ -1,6 +1,7 @@
 /* Shared supplier form/spreadsheet draft. Database writes occur only in save(). */
 (() => {
   'use strict';
+  const priceTypes = [{value:'prices',label:'Base price per unit'},{value:'variation',label:'Extra per unit'},{value:'one_off',label:'Extra per design'}];
   const clone = value => JSON.parse(JSON.stringify(value));
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const columnLetter = index => { let out=''; do { out=String.fromCharCode(65+index%26)+out; index=Math.floor(index/26)-1; } while(index>=0); return out; };
@@ -33,6 +34,7 @@
       this.root=document.createElement('section'); this.root.id='supplier-excel-view'; this.root.className='supplier-sheet'; this.root.hidden=true; this.root.setAttribute('role','tabpanel'); this.root.setAttribute('aria-labelledby','supplier-excel-tab');
       this.root.innerHTML=`<header class="sheet-head"><h2>${this.kind==='variations'?'Variations':'Prices'}</h2><span class="sheet-context"></span></header>
         <div class="sheet-files"><button type="button" data-action="export">Download Excel</button><button type="button" class="sheet-primary" data-action="import">Upload Excel</button><input type="file" accept=".xlsx" data-upload hidden><span class="sheet-hint">Current data · .xlsx · Grey cells are protected</span></div>
+        ${this.kind==='prices'?`<label class="sheet-price-type">Price type <select data-price-type>${priceTypes.map(o=>`<option value="${o.value}">${o.label}</option>`).join('')}</select></label><p class="sheet-hint">Extra per design is charged once per order line. Extras accept negative values.</p>`:''}
         <div class="sheet-inner-tabs" role="tablist" aria-label="Excel review" hidden><button type="button" id="sheet-preview-tab" role="tab" aria-controls="sheet-preview" aria-selected="true" data-action="preview">Preview</button><button type="button" id="sheet-errors-tab" role="tab" aria-controls="sheet-errors" aria-selected="false" data-action="errors">Errors and corrections</button></div>
         <div class="sheet-notice" role="status" hidden></div>
         <div id="sheet-preview" role="tabpanel" aria-labelledby="sheet-preview-tab"><div class="sheet-toolbar"><span class="sheet-address">A2</span><span class="sheet-content"></span><span class="sheet-count"></span><button type="button" data-action="add">+ Row</button><button type="button" data-action="copy">Copy</button><button type="button" data-action="clear">Clear cells</button><button type="button" data-action="delete">Delete rows</button><button type="button" data-action="undo" aria-label="Undo">↶</button><button type="button" data-action="redo" aria-label="Redo">↷</button></div><div class="sheet-scroll"><table aria-label="Editable worksheet"><thead></thead><tbody></tbody></table></div><div class="sheet-bottom"><span class="sheet-name">${this.kind==='variations'?'Variations':'Prices'}</span><span class="sheet-selection">0 rows selected</span><span>100%</span></div><p class="sheet-hint">Shift + click to select a range · Ctrl/Cmd + C/V to copy and paste · Tab and Enter to move between cells</p></div>
@@ -77,6 +79,7 @@
     inner(errors) {this.q('#sheet-preview').hidden=errors;this.q('#sheet-errors').hidden=!errors;this.q('#sheet-preview-tab').setAttribute('aria-selected',String(!errors));this.q('#sheet-errors-tab').setAttribute('aria-selected',String(errors));}
     locked(row,field) {return ['id','sku','image','pdf_artwork'].includes(field) || (row.is_default && ['name','type_id','parent_key'].includes(field)) || !!row._deleted;}
     options(row,field) {
+      if(field==='price_display_mode')return priceTypes;
       if(field==='type_id')return this.snapshot.types.map(t=>({value:String(t.type_id),label:t.type_name}));
       if(field==='delivery_price_type')return [{value:'percentage',label:'Percentage (%)'},{value:'amount',label:'Amount (GBP)'}];
       if(field==='parent_key')return this.rows.filter(r=>!r._deleted && r.key!==row.key && !this.descendantOf(r,row.key)).map(r=>({value:r.key,label:`${r.name || '(unnamed)'} · ${r.sku || 'New'}`}));
@@ -101,6 +104,7 @@
     allIssues() {return [...this.importIssues,...this.issues].filter((x,i,a)=>a.findIndex(y=>y.key===x.key&&y.field===x.field&&y.message===x.message)===i);}
     update() {
       const count=this.allIssues().length;
+      const modeInput=this.q('[data-price-type]');if(modeInput){modeInput.value=this.mode;modeInput.disabled=this.busy||!this.loaded;}
       this.root.setAttribute('aria-busy',String(this.busy));this.current.inert=this.busy;this.q('#sheet-preview').inert=this.busy;this.q('#sheet-errors').inert=this.busy;
       this.tabs.querySelectorAll('button').forEach(b=>b.disabled=this.busy);
       if(this.controller.addBtn)this.controller.addBtn.disabled=this.busy||!this.loaded;
@@ -129,6 +133,7 @@
       this.importIssues=this.importIssues.filter(i=>!(i.key===row.key&&i.field===field));return true;
     }
     change(e) {
+      if(e.target.matches('[data-price-type]')){this.checkpoint();this.mode=e.target.value;this.importIssues=this.importIssues.filter(i=>i.field!=='mode');this.changed();return;}
       const el=e.target;if(el.matches('[data-field]')){this.checkpoint();this.setValue(+el.dataset.r,+el.dataset.c,el.value);this.changed();}
       if(el.matches('[data-select-row]')){const key=this.rows[+el.dataset.selectRow].key;el.checked?this.selected.add(key):this.selected.delete(key);this.renderGrid();}
       if(el.matches('[data-select-all]')){this.selected=new Set(el.checked?this.rows.map(r=>r.key):[]);this.renderGrid();}
@@ -155,7 +160,7 @@
       this.changed();if(skipped)this.notice(`${skipped} protected or out-of-range cells were left unchanged.`);
     }
     clearCells() {this.checkpoint();const b=this.bounds();for(let r=b.r0;r<=b.r1;r++)for(let c=b.c0;c<=b.c1;c++)this.setValue(r,c,'');this.changed();}
-    blankRow() {const row={key:newKey(),id:'',delivery_time_days:'',delivery_price:'',delivery_price_type:'percentage'};this.fields.forEach(f=>{if(!(f.key in row))row[f.key]='';});if(this.kind==='variations')row.parent_key=this.rows.find(r=>r.is_default)?.key||'';return row;}
+    blankRow() {const row={key:newKey(),id:'',delivery_time_days:'',delivery_price:'',delivery_price_type:'percentage',price_display_mode:'prices'};this.fields.forEach(f=>{if(!(f.key in row))row[f.key]='';});if(this.kind==='variations')row.parent_key=this.rows.find(r=>r.is_default)?.key||'';return row;}
     addRow(fromForm=false) {if(!this.loaded||this.busy)return;this.readForm();this.checkpoint();if(this.rows.length>=5000){this.notice('The worksheet supports up to 5,000 rows.');return;}const row=this.blankRow();this.rows.push(row);if(fromForm&&this.kind==='variations')this.selectedKey=row.key;this.changed();if(!fromForm){this.active={r:this.rows.length-1,c:this.kind==='variations'?2:1};this.q(`[data-field][data-r="${this.active.r}"][data-c="${this.active.c}"]`)?.focus();}}
     async dialog(title,text,choices) {
       const el=document.createElement('dialog');el.className='sheet-dialog';el.setAttribute('aria-label',title);el.innerHTML=`<h2>${esc(title)}</h2><div class="sheet-dialog-body">${esc(text)}</div><div class="sheet-dialog-actions">${choices.map((s,i)=>`<button type="button" data-choice="${i}">${esc(s)}</button>`).join('')}</div>`;document.body.append(el);el.showModal();
@@ -185,15 +190,16 @@
         const r=this.rows.find(r=>r.key===i.key),rowIndex=this.rows.indexOf(r)+2;let proposal=i.proposal;
         const fields=proposal&&typeof proposal==='object'?Object.keys(proposal):[i.field];
         const received=String(i.value??'');
-        let editor='';if(r&&!['delete_review','delete_blocked','delivery_review'].includes(i.code))editor=fields.map(f=>{const temp={...r,[f]:proposal&&typeof proposal==='object'?proposal[f]:(proposal??r[f])};return `<label>${esc(this.snapshot.fields[f]||f)}${this.input(temp,f,`data-correction="${index}" data-correction-field="${f}"`)}</label>`;}).join('');
+        let editor=i.field==='mode'?`<label>Price type <select data-correction="${index}" data-correction-field="mode">${priceTypes.map(o=>`<option value="${o.value}" ${o.value===(proposal??this.mode)?'selected':''}>${o.label}</option>`).join('')}</select></label>`:'';if(r&&!['delete_review','delete_blocked','delivery_review'].includes(i.code))editor=fields.map(f=>{const temp={...r,[f]:proposal&&typeof proposal==='object'?proposal[f]:(proposal??r[f])};return `<label>${esc(this.snapshot.fields[f]||f)}${this.input(temp,f,`data-correction="${index}" data-correction-field="${f}"`)}</label>`;}).join('');
         const proposalText=i.code==='delivery_review'?this.deliverySummary(proposal):proposal&&typeof proposal==='object'?Object.entries(proposal).map(([k,v])=>`${this.snapshot.fields[k]}: ${v}`).join('\n'):String(proposal??'Enter the correct value');
-        return `<article class="sheet-issue"><span class="sheet-hint">${r?'ROW '+rowIndex+' · ':''}${esc(this.snapshot.fields[i.field]||({delivery_options:'Delivery options',mode:'Price display'}[i.field])||i.field)}</span><h3>${esc(i.message)}</h3><div class="sheet-comparison"><div><span class="sheet-hint">Received value</span><pre>${esc(i.code==='delivery_review'?this.deliverySummary(received):received)}</pre></div><div><span class="sheet-hint">Proposed correction</span><pre>${esc(proposalText)}</pre></div></div><div class="sheet-comparison">${editor}</div><div class="sheet-issue-actions">${r&&!['delete_review','delete_blocked'].includes(i.code)?`<button type="button" class="sheet-primary" data-accept="${index}">${i.code==='delivery_review'?'Accept delivery changes':'Accept correction'}</button>`:''}<button type="button" data-action="preview">Back to worksheet</button></div></article>`;
+        return `<article class="sheet-issue"><span class="sheet-hint">${r?'ROW '+rowIndex+' · ':''}${esc(this.snapshot.fields[i.field]||({delivery_options:'Delivery options',mode:'Price display'}[i.field])||i.field)}</span><h3>${esc(i.message)}</h3><div class="sheet-comparison"><div><span class="sheet-hint">Received value</span><pre>${esc(i.code==='delivery_review'?this.deliverySummary(received):received)}</pre></div><div><span class="sheet-hint">Proposed correction</span><pre>${esc(proposalText)}</pre></div></div><div class="sheet-comparison">${editor}</div><div class="sheet-issue-actions">${(r||i.field==='mode')&&!['delete_review','delete_blocked'].includes(i.code)?`<button type="button" class="sheet-primary" data-accept="${index}">${i.code==='delivery_review'?'Accept delivery changes':'Accept correction'}</button>`:''}<button type="button" data-action="preview">Back to worksheet</button></div></article>`;
       }).join('');this.update();
     }
     deliverySummary(json) {try{return (JSON.parse(json)||[]).map(o=>`${o.days} days · ${o.value}${o.type==='percentage'?'%':' GBP'}`).join('\n')||'No options';}catch{return String(json??'No options');}}
     accept(index) {
-      const issue=this.allIssues()[index],row=this.rows.find(r=>r.key===issue?.key);if(!row)return;this.checkpoint();
-      if(issue.code==='delivery_review')row._delivery_approved=true;
+      const issue=this.allIssues()[index],row=this.rows.find(r=>r.key===issue?.key);if(!row&&issue?.field!=='mode')return;this.checkpoint();
+      if(issue.field==='mode')this.mode=this.q(`[data-correction="${index}"]`).value;
+      else if(issue.code==='delivery_review')row._delivery_approved=true;
       else if(issue.code==='protected')row[issue.field]=issue.proposal;
       else this.root.querySelectorAll(`[data-correction="${index}"]`).forEach(el=>row[el.dataset.correctionField]=el.value);
       this.importIssues=this.importIssues.filter(i=>i!==issue);this.issues=[];this.changed();this.validate(true);
@@ -202,6 +208,7 @@
     async importFile(file) {
       if(!file)return;if(file.size>8*1024*1024){this.notice('Upload an Excel file of up to 8 MB.');return;}
       this.busy=true;this.update();try {this.readForm();const form=new FormData();form.append('workbook',file);const result=await this.request('import',form);this.checkpoint();
+        if(result.mode){if(this.mode!==this.snapshot.mode&&this.mode!==result.mode)(result.issues||=[]).push({key:'',field:'mode',value:result.mode,proposal:this.mode,message:'The price type has a pending change. Review the workbook value.',code:'conflict'});this.mode=result.mode;}
         const incoming=new Map(result.rows.map(r=>[r.key,r]));
         for(let i=0;i<this.rows.length;i++){const row=this.rows[i],next=incoming.get(row.key);if(!next)continue;
           if(this.rowState(row)!=='Unchanged')this.fields.forEach(f=>{if(!this.locked(row,f.key)&&String(row[f.key]??'')!==String(next[f.key]??'')){(result.issues||=[]).push({key:row.key,field:f.key,value:next[f.key],proposal:row[f.key],message:'This cell already has a pending change. Review the file value and the draft.',code:'conflict'});}});
@@ -233,7 +240,7 @@
       if(this.kind==='prices') {
         const map=new Map(app.rows.map(r=>[r.id,r]));
         this.rows.forEach(row=>{const source=map.get(row.key);if(!source||row._deleted)return;for(const [field,form] of Object.entries({min_quantity:'min_qty',max_quantity:'max_qty',price:'price',delivery_time_days:'delivery_time_days',delivery_price:'delivery_price',delivery_price_type:'delivery_price_type'})){if(String(row[field]??'')!==String(source[form]??'')){if(!changed)this.checkpoint();row[field]=String(source[form]??'');delete row._delivery_approved;this.importIssues=this.importIssues.filter(i=>!(i.key===row.key&&i.field===field));changed=true;}}});
-        const mode=app.getSelectedDisplayIn();if(mode!==this.mode){if(!changed)this.checkpoint();this.mode=mode;changed=true;}
+        const mode=app.getSelectedDisplayIn();if(mode!==this.mode){if(!changed)this.checkpoint();this.mode=mode;this.importIssues=this.importIssues.filter(i=>i.field!=='mode');changed=true;}
       } else {
         const row=this.rows.find(r=>r.key===this.selectedKey);if(!row||row._deleted)return;
         for(const [field,input] of Object.entries({name:app.nameInput,type_id:app.typeSelect,parent_key:app.parentSelect,delivery_time_days:app.deliveryTimeInput,delivery_price:app.deliveryPriceInput,delivery_price_type:app.deliveryPriceType,name_pdf_artwork:app.namePdfInput})){
@@ -245,6 +252,7 @@
     syncForm() {
       if(!this.loaded)return;this.formSync=true;const app=this.controller;
       if(this.kind==='prices') {
+        const modeInput=this.q('[data-price-type]');if(modeInput)modeInput.value=this.mode;
         app.rows=this.rows.filter(r=>!r._deleted).map((r,i)=>({id:r.key,min_qty:r.min_quantity,max_qty:r.max_quantity,price:r.price,delivery_time_days:r.delivery_time_days,delivery_price:r.delivery_price,delivery_price_type:r.delivery_price_type,order:i}));app.setDisplayIn(this.mode);app.renderRows();
       } else {
         let row=this.rows.find(r=>r.key===this.selectedKey&&!r._deleted);if(!row){row=this.rows.find(r=>!r._deleted);this.selectedKey=row?.key;}

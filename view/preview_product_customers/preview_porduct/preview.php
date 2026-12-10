@@ -200,7 +200,7 @@ foreach ($moduleFiles as $moduleFile) {
               <dd id="bb_unit_total">—</dd>
             </div>
             <div>
-              <dt>Extras per unit</dt>
+              <dt id="bb_extra_label">Extras per unit</dt>
               <dd id="bb_extra_unit">—</dd>
             </div>
             <div>

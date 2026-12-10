@@ -50,18 +50,19 @@ export function calculateEstimate(snapshot, result) {
   const pricedIds = new Set((result.priced_variation_ids || []).map(Number));
   const options = snapshot.options.map(option => {
     let extra = 0;
-    if (option.mode === "variation") {
+    if (["variation", "one_off"].includes(option.mode)) {
       if (pricedIds.has(option.id) && !prices.has(option.id)) {
         throw new Error(`The option "${option.name}" has no price for this quantity. Please choose an available option.`);
       }
       extra = prices.has(option.id) ? prices.get(option.id) : 0;
-      if (!Number.isFinite(extra) || extra < 0) throw new Error("An option price could not be calculated. Please try again.");
+      if (!Number.isFinite(extra)) throw new Error("An option price could not be calculated. Please try again.");
     }
-    return {...option, extra, total: extra * snapshot.quantity};
+    return {...option, extra, total: extra * (option.mode === "one_off" ? 1 : snapshot.quantity)};
   });
-  const extrasPerUnit = options.reduce((sum, option) => sum + option.extra, 0);
+  const extrasPerUnit = options.reduce((sum, option) => sum + (option.mode === "one_off" ? 0 : option.extra), 0);
+  const extrasPerDesign = options.reduce((sum, option) => sum + (option.mode === "one_off" ? option.extra : 0), 0);
   const baseTotal = snapshot.basePrice * snapshot.quantity;
-  const extrasTotal = extrasPerUnit * snapshot.quantity;
+  const extrasTotal = extrasPerUnit * snapshot.quantity + extrasPerDesign;
   // Use the same pence rounding and delivery policy as the on-screen estimate.
   const subtotalPence = Math.round((baseTotal + extrasTotal) * 100);
   const delivery = commonDelivery(snapshot.catalog, snapshot.variationIds, snapshot.priceId, snapshot.quantity, subtotalPence);
@@ -72,7 +73,7 @@ export function calculateEstimate(snapshot, result) {
   const totalPence = subtotalPence + (chosen?.pence || 0);
   if (!Number.isSafeInteger(totalPence) || totalPence < 0) throw new Error("This quantity cannot be priced. Please choose a smaller quantity.");
   return {
-    ...snapshot, options, baseTotal, extrasPerUnit, extrasTotal,
+    ...snapshot, options, baseTotal, extrasPerUnit, extrasPerDesign, extrasTotal,
     delivery: chosen || null,
     deliveryTotal: (chosen?.pence || 0) / 100,
     total: totalPence / 100

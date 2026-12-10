@@ -4,7 +4,7 @@ export function commonDelivery(catalog, selectedIds, priceId, quantity, subtotal
   const variations = (catalog?.variations || []).filter(v => ids.has(Number(v.id)));
   const sources = variations.map(v => ({name:v.name, options:v.options || []}));
   const priceIds = new Set([Number(priceId)]);
-  for (const variation of variations.filter(v => v.mode === 'variation')) {
+  for (const variation of variations.filter(v => ['variation','one_off'].includes(v.mode))) {
     const tier = (catalog?.prices || []).find(p => Number(p.variationId) === Number(variation.id) && quantity >= p.min && (!p.max || quantity <= p.max));
     if (tier) priceIds.add(Number(tier.id));
   }
@@ -65,15 +65,16 @@ export function variationExtras(catalog, ids, quantity) {
   if (!catalog || !Array.isArray(catalog.prices) || !Array.isArray(catalog.variations)
       || catalog.prices.some(price => !Object.prototype.hasOwnProperty.call(price, 'price'))) return null;
   const wanted = new Set(ids.map(Number));
-  const extras = new Set(catalog.variations.filter(v => wanted.has(Number(v.id)) && v.mode === 'variation').map(v => Number(v.id)));
+  const extras = new Set(catalog.variations.filter(v => wanted.has(Number(v.id)) && ['variation','one_off'].includes(v.mode)).map(v => Number(v.id)));
   const tiers = [...catalog.prices].sort((a,b) => Number(b.min)-Number(a.min) || Number(b.id)-Number(a.id));
   const prices = new Map(); const configured = new Set();
   for (const tier of tiers) {
     const id = Number(tier.variationId);
     if (!extras.has(id)) continue;
-    if (Number(tier.price) > 0) configured.add(id);
+    if (tier.configured === false || tier.price == null) continue;
+    configured.add(id);
     if (!prices.has(id) && quantity >= Number(tier.min) && (!(Number(tier.max) > 0) || quantity <= Number(tier.max))) {
-      prices.set(id, {variation_id:id, price:Number(tier.price), price_display_mode:'variation'});
+      prices.set(id, {variation_id:id, price:Number(tier.price), price_display_mode:catalog.variations.find(v => Number(v.id) === id).mode});
     }
   }
   return {success:true, prices:[...prices.values()], priced_variation_ids:[...configured]};

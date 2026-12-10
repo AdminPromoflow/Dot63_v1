@@ -74,7 +74,7 @@ class Variation {
   public function setPdfArtwork(?string $v){ $v = trim((string)$v); $this->pdf_artwork = ($v === '') ? null : $v; }
   public function setPriceDisplayMode(?string $v): void{
       $v = trim((string)$v);
-      $this->price_display_mode = in_array($v, ['prices', 'variation'], true) ? $v : 'prices';
+      $this->price_display_mode = in_array($v, ['prices', 'variation', 'one_off'], true) ? $v : 'prices';
   }
 
   public function getDefaultVariationBySKU(): array
@@ -561,7 +561,7 @@ class Variation {
       $targetSku = trim((string)($this->sku_variation ?? ''));
       $priceDisplayMode = trim((string)($this->price_display_mode ?? ''));
 
-      if (!in_array($priceDisplayMode, ['prices', 'variation'], true)) {
+      if (!in_array($priceDisplayMode, ['prices', 'variation', 'one_off'], true)) {
           $priceDisplayMode = 'prices';
       }
 

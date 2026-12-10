@@ -54,22 +54,26 @@ $jsVer  = file_exists($jsPath)  ? md5_file($jsPath) : time();
     <!-- Main form -->
     <form id="variationPricesForm" class="cp-form" autocomplete="off" novalidate>
       <div class="cp-field cp-field-full">
-        <label class="cp-inline-label" id="display_in_label">Show in</label>
+        <label class="cp-inline-label" id="display_in_label">Price type</label>
 
         <div class="cp-display-switch" role="radiogroup" aria-labelledby="display_in_label">
           <label class="cp-radio-card">
             <input type="radio" name="display_in" value="prices" checked>
-            <span>Prices</span>
+            <span>Base price per unit</span>
           </label>
 
           <label class="cp-radio-card">
             <input type="radio" name="display_in" value="variation">
-            <span>Variation</span>
+            <span>Extra per unit</span>
+          </label>
+          <label class="cp-radio-card">
+            <input type="radio" name="display_in" value="one_off">
+            <span>Extra per design</span>
           </label>
         </div>
 
         <small class="cp-hint">
-          This option applies to the whole selected variation.
+          Applies to this variation. Extras can be negative. Extra per design is charged once per order line, regardless of quantity.
         </small>
       </div>
 

@@ -2,6 +2,7 @@
 
 require_once __DIR__ . '/../controller/security/uploads.php';
 require_once __DIR__ . '/supplier_promotions.php';
+require_once __DIR__ . '/price_type.php';
 
 class Jobs
 {
@@ -59,7 +60,8 @@ class Jobs
             }
 
             $pricePerUnit = (float)$pricing['price_per_unit'];
-            $subtotal = $pricePerUnit * $quantity;
+            $subtotal = round($pricePerUnit * $quantity + $pricing['extras_per_design'], 2);
+            if ($subtotal < 0) return $this->failure('The selected options result in a negative total.', 422);
             $notes = sprintf(
                 'Product: %s (%s). Customer session: %s.',
                 trim((string)$product['name']),
@@ -109,7 +111,7 @@ class Jobs
                     ':name' => $this->limitText((string)$variation['name'], 50),
                     ':image' => $this->limitText((string)($variation['image'] ?? ''), 50),
                     ':price' => number_format((float)($pricing['prices'][$variationId] ?? 0), 2, '.', ''),
-                    ':quantity' => (string)$quantity,
+                    ':quantity' => (string)(($pricing['modes'][$variationId] ?? '') === 'one_off' ? 1 : $quantity),
                 ]);
             }
 
@@ -122,6 +124,7 @@ class Jobs
                 'quantity' => $quantity,
                 'price_per_unit' => round($pricePerUnit, 2),
                 'subtotal' => round($subtotal, 2),
+                'extras_per_design' => (float)$pricing['extras_per_design'],
                 'pdf_artwork_link' => $artworkLink,
             ];
         } catch (Throwable $error) {
@@ -235,6 +238,7 @@ class Jobs
                 $item['max_quantity'] = max(1, (int)$item['max_quantity']);
                 $item['unit_price'] = max(0, (float)$item['unit_price']);
                 $item['subtotal'] = max(0, (float)$item['subtotal']);
+                $item['extras_per_design'] = round($item['subtotal'] - $item['unit_price'] * $item['quantity'], 2);
                 $item['variations'] = [];
                 $itemIndexes[$item['cart_id']] = $index;
             }
@@ -294,7 +298,8 @@ class Jobs
             }
 
             $pricePerUnit = (float)$pricing['price_per_unit'];
-            $subtotal = $pricePerUnit * $quantity;
+            $subtotal = round($pricePerUnit * $quantity + $pricing['extras_per_design'], 2);
+            if ($subtotal < 0) return $this->failure('The selected options result in a negative total.', 422);
 
             $pdo->beginTransaction();
 
@@ -322,7 +327,7 @@ class Jobs
             ");
             foreach ($pricing['prices'] as $variationId => $price) {
                 $detailStatement->execute([
-                    ':quantity' => (string)$quantity,
+                    ':quantity' => (string)(($pricing['modes'][$variationId] ?? '') === 'one_off' ? 1 : $quantity),
                     ':price' => number_format((float)$price, 2, '.', ''),
                     ':job_id' => $jobId,
                     ':variation_id' => (int)$variationId,
@@ -336,6 +341,7 @@ class Jobs
                 'cart_id' => $jobId,
                 'quantity' => $quantity,
                 'max_quantity' => (int)$pricing['max_quantity'],
+                'extras_per_design' => (float)$pricing['extras_per_design'],
                 'price_per_unit' => round($pricePerUnit, 2),
                 'subtotal' => round($subtotal, 2),
             ];
@@ -532,7 +538,7 @@ class Jobs
                     SELECT COUNT(*)
                     FROM prices configured_price
                     WHERE configured_price.variation_id = v.variation_id
-                      AND configured_price.price > 0
+                      AND configured_price.price IS NOT NULL
                 ) AS configured_extra_prices,
                 (
                     SELECT
@@ -593,6 +599,8 @@ class Jobs
         $basePrice = max(0, (float)$baseTier['price']);
         $pricePerUnit = $basePrice;
         $prices = [];
+        $modes = [];
+        $extrasPerDesign = 0.0;
 
         foreach ($variations as $variation) {
             $variationId = (int)$variation['variation_id'];
@@ -600,7 +608,7 @@ class Jobs
             $applicablePrice = $variation['applicable_price'];
             $hasConfiguredExtra = (int)($variation['configured_extra_prices'] ?? 0) > 0;
 
-            if ($mode === 'variation' && $hasConfiguredExtra && $applicablePrice === null) {
+            if (PriceType::isExtra($mode) && $hasConfiguredExtra && $applicablePrice === null) {
                 return $this->failure(
                     sprintf('The option "%s" is unavailable for this quantity.', (string)$variation['name']),
                     422
@@ -610,15 +618,20 @@ class Jobs
             $linePrice = 0.0;
             if ($variationId === $baseVariationId) {
                 $linePrice = $basePrice;
-            } elseif ($mode === 'variation' && $applicablePrice !== null) {
-                $linePrice = max(0, (float)$applicablePrice);
-                $pricePerUnit += $linePrice;
+            } elseif (PriceType::isExtra($mode) && $applicablePrice !== null) {
+                $linePrice = (float)$applicablePrice;
+                if ($mode === 'one_off') $extrasPerDesign += $linePrice;
+                else $pricePerUnit += $linePrice;
             }
             $prices[$variationId] = $linePrice;
+            $modes[$variationId] = $mode;
         }
 
+        if ($pricePerUnit < 0) return $this->failure('The selected options result in a negative unit price.', 422);
         return [
             'success' => true,
+            'extras_per_design' => $extrasPerDesign,
+            'modes' => $modes,
             'price_per_unit' => $pricePerUnit,
             'prices' => $prices,
         ];
@@ -739,7 +752,7 @@ class Jobs
                     SELECT COUNT(*)
                     FROM prices configured_price
                     WHERE configured_price.variation_id = v.variation_id
-                      AND configured_price.price > 0
+                      AND configured_price.price IS NOT NULL
                 ) AS configured_extra_prices
             FROM variations v
             WHERE v.product_id = ?

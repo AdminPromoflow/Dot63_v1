@@ -443,8 +443,8 @@ class Product {
             AND ? >= pr.min_quantity
             AND (pr.max_quantity IS NULL OR pr.max_quantity <= 0 OR ? <= pr.max_quantity)
             AND v.variation_id IN ($placeholders)
-            AND v.price_display_mode = 'variation'
-          ORDER BY v.variation_id, pr.min_quantity DESC
+            AND v.price_display_mode IN ('variation', 'one_off')
+          ORDER BY v.variation_id, pr.min_quantity DESC, pr.price_id DESC
       ");
       $stmt->execute($params);
 
@@ -468,8 +468,8 @@ class Product {
           INNER JOIN prices pr ON pr.variation_id = v.variation_id
           WHERE v.product_id = ?
             AND v.variation_id IN ($placeholders)
-            AND v.price_display_mode = 'variation'
-            AND pr.price > 0
+            AND v.price_display_mode IN ('variation', 'one_off')
+            AND pr.price IS NOT NULL
       ");
       $configuredStmt->execute(array_merge([(int)$product['product_id']], $ids));
 
@@ -678,8 +678,8 @@ class Product {
             AND ? >= pr.min_quantity
             AND (pr.max_quantity IS NULL OR pr.max_quantity <= 0 OR ? <= pr.max_quantity)
             AND v.variation_id IN ($placeholders)
-            AND v.price_display_mode = 'variation'
-          ORDER BY v.variation_id, pr.min_quantity DESC
+            AND v.price_display_mode IN ('variation', 'one_off')
+          ORDER BY v.variation_id, pr.min_quantity DESC, pr.price_id DESC
       ");
       $stmt->execute($params);
 
@@ -702,8 +702,8 @@ class Product {
           INNER JOIN prices pr ON pr.variation_id = v.variation_id
           WHERE v.product_id = ?
             AND v.variation_id IN ($placeholders)
-            AND v.price_display_mode = 'variation'
-            AND pr.price > 0
+            AND v.price_display_mode IN ('variation', 'one_off')
+            AND pr.price IS NOT NULL
       ");
       $configuredStmt->execute(array_merge([(int)$product['product_id']], $ids));
       $pricedVariationIds = array_map('intval', $configuredStmt->fetchAll(PDO::FETCH_COLUMN));
