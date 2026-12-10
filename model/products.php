@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/variation_order.php';
 require_once __DIR__ . "/product_status.php";
 class Products {
   /** @var Database $connection Debe exponer getConnection(): PDO */
@@ -818,7 +819,7 @@ class Products {
               ORDER BY v.product_id ASC, v.variation_id ASC
           ");
           $stmt->execute($productIds);
-          $variationRows = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+          $variationRows = VariationOrder::sort($pdo, $stmt->fetchAll(PDO::FETCH_ASSOC) ?: []);
 
           if (empty($variationRows)) {
               return ['success' => true, 'result' => []];

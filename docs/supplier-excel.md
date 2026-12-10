@@ -1,5 +1,7 @@
 # Supplier Excel views
 
+For the separate product-wide **Excel** tab with all lists in one worksheet, see [Product Excel](product-excel.md).
+
 Variations and Prices have two main tabs: **Current view** and **Excel**. Both edit the same in-memory draft. The interface, validation messages and workbook headings use British English. Existing supplier-entered names are kept as entered.
 
 ## Using the worksheet

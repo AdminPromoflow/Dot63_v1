@@ -17,6 +17,7 @@
   <a class="cp-tab" data-href="../../view/group/index.php" tabindex="0">Group</a>
   <a class="cp-tab" data-href="../../view/product_details/index.php" data-tab="product details" tabindex="0">Product Types</a>
   <a class="cp-tab" data-href="../../view/variations/index.php" tabindex="0">Variations</a>
+  <a class="cp-tab" data-href="../../view/product_excel/index.php" tabindex="0">Excel</a>
   <a class="cp-tab" data-href="../../view/images/index.php" tabindex="0">Images</a>
   <a class="cp-tab" data-href="../../view/items/index.php" tabindex="0">Items</a>
   <a class="cp-tab" data-href="../../view/prices/index.php" tabindex="0">Prices</a>

@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/variation_order.php';
 require_once __DIR__ . "/delivery_price.php";
 require_once __DIR__ . "/delivery_options.php";
 class Variation {
@@ -196,7 +197,7 @@ class Variation {
       $stmt->execute([':parent_id' => $parentVariationId]);
 
       // 8) Obtener todas las hijas como arreglo asociativo.
-      $children = $stmt->fetchAll(PDO::FETCH_ASSOC);
+      $children = VariationOrder::sort($pdo, $stmt->fetchAll(PDO::FETCH_ASSOC));
 
       // 9) Si no hay hijas, devolver un arreglo vacío.
       if (!$children) {

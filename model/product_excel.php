@@ -72,7 +72,7 @@ final class ProductExcel
         foreach(['id','sku']as$f)if(($product[$f]??'')!==$snap['product'][$f])$issue('product','',$f,'This reference is protected.');
         foreach(self::FIELDS['product']as$f=>$label){if(isset($product[$f])&&!is_scalar($product[$f]))throw new InvalidArgumentException('Invalid product field.');$product[$f]=(string)($product[$f]??'');}
         if(trim($product['name'])===''||mb_strlen($product['name'])>150)$issue('product','','name','Enter a name of 1–150 characters.');
-        if(mb_strlen($product['description'])>65000||mb_strlen($product['descriptive_tagline'])>160)$issue('product','','description','Description supports 65,000 characters and tagline 160.');
+        if(strlen($product['description'])>65000||mb_strlen($product['descriptive_tagline'])>160)$issue('product','','description','Description supports 65,000 bytes and tagline 160 characters.');
         if(!in_array($product['status'],['0','1','2','3'],true))$issue('product','','status','Choose a valid status.');
         $groups=array_column($snap['groups'],null,'group_id');$group=$groups[$product['group_id']]??null;
         $cats=array_column($snap['categories'],null,'category_id');$cat=$cats[$product['category_id']]??null;
@@ -88,7 +88,7 @@ final class ProductExcel
                 $seen[$key]=true;$old=$base[$key]??null;
                 if(!$old&&(strpos($key,'r:')===0||$this->mappedKey($e,$key)!==null)){$issue($e,$key,'id','This record changed or was already saved. Reload or import the workbook again.');continue;}
                 if((string)($r['id']??'')!==(string)($old['id']??''))$issue($e,$key,'id','This ID is protected.');
-                foreach(self::FIELDS[$e]as$f=>$label){if(isset($r[$f])&&!is_scalar($r[$f]))throw new InvalidArgumentException('Invalid cell value.');$r[$f]=(string)($r[$f]??'');if(mb_strlen($r[$f])>65000)$issue($e,$key,$f,'This cell is too long.');}
+                foreach(self::FIELDS[$e]as$f=>$label){if(isset($r[$f])&&!is_scalar($r[$f]))throw new InvalidArgumentException('Invalid cell value.');$r[$f]=(string)($r[$f]??'');if(strlen($r[$f])>65000)$issue($e,$key,$f,'This cell is too long.');}
                 $r['id']=(string)($old['id']??'');$r['_deleted']=($r['_deleted']??false)===true;
                 if($e==='variations'){
                     $r['sku']=(string)($old['sku']??'');$r['_is_default']=$old['_is_default']??false;
@@ -129,6 +129,7 @@ final class ProductExcel
             }
             foreach($base as$key=>$r)if(!isset($seen[$key]))$clean[$e][]=$r;
         }
+        if(array_sum(array_map(fn($e)=>count($clean[$e]),self::ENTITIES))>self::MAX_ROWS)throw new InvalidArgumentException('The product worksheet supports up to 5,000 records.');
         $vs=array_column($clean['variations'],null,'key');$codes=[];
         foreach($clean['variations']as$v){
             if($v['_deleted']??false){if($v['id']!==''&&$this->rows('SELECT job_id FROM job_details WHERE variation_id=? LIMIT 1',[$v['id']]))$issue('variations',$v['key'],'id','This variation is used in orders.');continue;}
@@ -206,7 +207,7 @@ final class ProductExcel
             $review=$requested!==($status['pending_status']??$status['status'])||($status['pending_status']!==null&&$detailsChanged);
             $this->exec('UPDATE products SET name=?,description=?,descriptive_tagline=?,group_id=?,status=?,pending_status=?,status_request_version=?,status_requested_at=CASE WHEN ?=1 THEN NOW() ELSE status_requested_at END WHERE product_id=?',[$p['name'],$p['description'],$p['descriptive_tagline'],$p['group_id'],$status['status'],$review?$requested:$status['pending_status'],$status['status_request_version']+($review?1:0),(int)$review,$this->pid]);
             if($review)$notice=$this->rows('SELECT p.*,s.email AS supplier_email,COALESCE(NULLIF(s.company_name,\'\'),s.contact_name) AS supplier_name,g.name AS group_name,c.name AS category_name FROM products p JOIN suppliers s ON s.supplier_id=p.supplier_id LEFT JOIN `groups` g ON g.group_id=p.group_id LEFT JOIN categories c ON c.category_id=g.category_id WHERE p.product_id=?',[$this->pid])[0];
-            $this->pdo->commit();return ['success'=>true,'snapshot'=>$this->snapshot(),'notice'=>$notice,'message'=>$review?'Changes saved. Status change submitted for approval.':'All product changes saved.'];
+            $savedSnapshot=$this->snapshot();$this->pdo->commit();return ['success'=>true,'snapshot'=>$savedSnapshot,'notice'=>$notice,'message'=>$review?'Changes saved. Status change submitted for approval.':'All product changes saved.'];
         }catch(Throwable $e){if($this->pdo->inTransaction())$this->pdo->rollBack();foreach($stored as$path)@unlink(dirname(__DIR__).'/'.$path);throw $e;}
     }
     private function delivery(array $r,?array $old): array
