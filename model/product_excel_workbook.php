@@ -17,6 +17,35 @@ final class ProductExcelWorkbook
     private static function relationships(ZipArchive $z,string $source): array { $path=dirname($source).'/_rels/'.basename($source).'.rels';$xml=$z->getFromName($path);if($xml===false)return [];$out=[];foreach(self::doc($xml)->getElementsByTagName('Relationship')as$r)$out[$r->getAttribute('Id')]=['target'=>$r->getAttribute('Target'),'external'=>$r->getAttribute('TargetMode')==='External'];return $out; }
     public static function blank(string $e,string $key): array { $r=['key'=>$key,'id'=>''];foreach(ProductExcel::FIELDS[$e]as$f=>$l)$r[$f]='';if($e==='variations'){$r['sku']='';$r['position']='0';$r['price_display_mode']='prices';}if(in_array($e,['variations','quantities'],true))$r['delivery_price_type']='percentage';if($e==='images')$r['show_on_product_main']='0';if($e==='promotions')$r['discount_type']='percentage';return $r; }
     private static function localImage(string $link): ?array { if(ProductExcel::httpUrl($link))return null;$root=realpath(dirname(__DIR__));$path=realpath($root.'/'.ltrim($link,'/'));if(!$path||strpos($path,$root.'/controller/')!==0||!is_file($path))return null;try{$ext=SafeUpload::inspect($path,basename($path),'image');return ['bytes'=>file_get_contents($path),'extension'=>$ext];}catch(Throwable $e){return null;} }
+    /** Preview saved images only; pending uploads must retain their original bytes. */
+    private static function imagePreview(?array $image): ?array
+    {
+        if (!$image) return null;
+        $size = @getimagesizefromstring($image['bytes']);
+        if (!$size) return null;
+        if (max($size[0], $size[1]) <= 256 && strlen($image['bytes']) <= 65536) return $image;
+        if (!function_exists('imagecreatefromstring')) return null;
+        $source = @imagecreatefromstring($image['bytes']);
+        if (!$source) return null;
+        try {
+            foreach ([256, 128] as $edge) {
+                $scale = min(1, $edge / max($size[0], $size[1]));
+                $width = max(1, (int)round($size[0] * $scale));
+                $height = max(1, (int)round($size[1] * $scale));
+                $preview = imagecreatetruecolor($width, $height);
+                try {
+                    imagealphablending($preview, false);
+                    imagesavealpha($preview, true);
+                    imagecopyresampled($preview, $source, 0, 0, 0, 0, $width, $height, $size[0], $size[1]);
+                    ob_start();
+                    try { imagepng($preview, null, 6); $bytes = ob_get_contents(); }
+                    finally { ob_end_clean(); }
+                } finally { imagedestroy($preview); }
+                if (strlen($bytes) <= 65536) return ['bytes'=>$bytes, 'extension'=>'png'];
+            }
+            return null;
+        } finally { imagedestroy($source); }
+    }
     public static function export(ProductExcel $model,array $draft,array $files=[]): string
     {
         $s=$model->snapshot();$token=bin2hex(random_bytes(24));$manifest=['schema'=>1,'snapshot'=>$s,'rows'=>[],'image_hashes'=>[],'pending_images'=>[],'pending_assets'=>[],'options'=>[]];
@@ -31,14 +60,14 @@ final class ProductExcelWorkbook
         $map=['type_id'=>'Types','parent_key'=>'Variations','variation_key'=>'Variations','category_id'=>'Categories','group_id'=>'Groups','status'=>'Statuses','price_display_mode'=>'PriceTypes','show_on_product_main'=>'YesNo','discount_type'=>'DiscountTypes','delivery_price_type'=>'SurchargeTypes'];
         $path=tempnam(sys_get_temp_dir(),'dot63_product_');$open=true;$z=new ZipArchive();if($z->open($path,ZipArchive::OVERWRITE)!==true)throw new RuntimeException('Cannot create workbook.');
         try{
-            $sheetIndex=0;$sheets='';$rels='';$overrides='';$drawing='';$drawRels='';$media=0;
+            $sheetIndex=0;$sheets='';$rels='';$overrides='';$drawing='';$drawRels='';$media=0;$previewBudget=8*1024*1024;
             foreach(self::NAMES as$e=>$name){$sheetIndex++;$part='xl/worksheets/sheet'.$sheetIndex.'.xml';$sheets.='<sheet name="'.$name.'" sheetId="'.$sheetIndex.'" r:id="r'.$sheetIndex.'"/>';$rels.='<Relationship Id="r'.$sheetIndex.'" Type="'.self::REL.'/worksheet" Target="worksheets/sheet'.$sheetIndex.'.xml"/>';$overrides.='<Override PartName="/'.$part.'" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>';
                 $rows='';$valid='';$cols='';
                 if($e==='product'){
                     $rows.='<row r="1">'.self::cell(0,1,'Product Details',1).self::cell(1,1,$s['product']['sku'],2).'</row>';$n=2;
                     foreach(ProductExcel::FIELDS['product']as$f=>$label){$value=$draft['product'][$f]??$s['product'][$f];if(isset($map[$f]))$value=$opts[$map[$f]][$value]??$value;$rows.='<row r="'.$n.'">'.self::cell(0,$n,$label,1).self::cell(1,$n,$value,0).self::cell(2,$n,$f,2).'</row>';if(isset($map[$f]))$valid.=self::validation('B'.$n,$map[$f]);$n++;}
                     $rows.='<row r="10">'.self::cell(0,10,'How to use this file',1).self::cell(1,10,'Edit Product Details here and records in their own sheets. Import reviews changes; Save applies them.',2).'</row>';
-                    $rows.='<row r="11">'.self::cell(0,11,'Images',1).self::cell(1,11,'Use Change Picture on the numbered placeholders in Images, keeping the object name. Enter a URL instead when preferred.',2).'</row>';
+                    $rows.='<row r="11">'.self::cell(0,11,'Images',1).self::cell(1,11,'Saved images use small previews or placeholders; unchanged pictures retain the original files. Use Change Picture in Images, keeping the object name, or enter a URL.',2).'</row>';
                     $rows.='<row r="12">'.self::cell(0,12,'Dates',1).self::cell(1,12,'Use YYYY-MM-DD HH:MM:SS. Rows omitted from a sheet are preserved. Use Delete=Yes to remove a record.',2).'</row>';
                     $rows.='<row r="14">'.self::cell(0,14,'Variation',1).self::cell(1,14,'Parent',1).self::cell(2,14,'Items',1).self::cell(3,14,'Images',1).self::cell(4,14,'Quantity ranges',1).self::cell(5,14,'Promotions',1).'</row>';$n=15;
                     foreach($all['variations']as$v){if($v['name']===''||($v['_deleted']??false))continue;$rows.='<row r="'.$n.'">'.self::cell(0,$n,$v['name'],2).self::cell(1,$n,$refs[$v['parent_key']]??'',2);foreach(['items','images','quantities','promotions']as$c=>$dep)$rows.=self::cell($c+2,$n,count(array_filter($all[$dep],fn($r)=>($r['variation_key']??'')===$v['key']&&!($r['_deleted']??false))),2);$rows.='</row>';$n++;}
@@ -51,7 +80,7 @@ final class ProductExcelWorkbook
                         $rows.='</row>';
                         if($e==='images'){
                             $img=null;if(isset($files[$e][$r['key']]['link'])){$f=$files[$e][$r['key']]['link'];$ext=SafeUpload::inspect($f['tmp_name'],$f['name'],'image');$img=['bytes'=>file_get_contents($f['tmp_name']),'extension'=>$ext];$manifest['pending_images'][$r['key']]=true;}
-                            elseif($old&&($r['link']??'')===$old['link'])$img=self::localImage($old['link']);
+                            elseif($old&&($r['link']??'')===$old['link']&&$previewBudget>=65536){$img=self::imagePreview(self::localImage($old['link']));if($img)$previewBudget-=strlen($img['bytes']);}
                             $img=$img??['bytes'=>base64_decode(self::PLACEHOLDER),'extension'=>'png'];$manifest['image_hashes'][$r['key']]=hash('sha256',$img['bytes']);$media++;$mediaName='image'.$media.'.'.$img['extension'];$z->addFromString('xl/media/'.$mediaName,$img['bytes']);$drawRels.='<Relationship Id="img'.$media.'" Type="'.self::REL.'/image" Target="../media/'.$mediaName.'"/>';
                             $col=count($fields)-1;$drawing.='<xdr:twoCellAnchor editAs="oneCell"><xdr:from><xdr:col>'.$col.'</xdr:col><xdr:colOff>40000</xdr:colOff><xdr:row>'.($n-1).'</xdr:row><xdr:rowOff>40000</xdr:rowOff></xdr:from><xdr:to><xdr:col>'.($col+1).'</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>'.$n.'</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="'.$media.'" name="'.self::x('image:'.$r['key']).'" descr="'.self::x('Replace image for '.$r['key']).'"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="img'.$media.'"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:twoCellAnchor>';
                         }

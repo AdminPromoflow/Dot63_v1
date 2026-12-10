@@ -109,6 +109,33 @@ try {
     $d=pxDraft($m);$export=$http($endpoint,['action'=>'export','sku'=>'PRODUCT-EXCEL-TEST','draft'=>json_encode($d)],$token,true,true);pxCheck($export[0]===200&&substr($export[2],0,2)==='PK','HTTP Excel download failed');$httpBook=$temp.'/http.xlsx';file_put_contents($httpBook,$export[2]);
     pxCell($httpBook,3,'E2','HTTP imported description');$before=$m->snapshot()['version'];$import=$http($endpoint,['action'=>'import','sku'=>'PRODUCT-EXCEL-TEST','workbook'=>new CURLFile($httpBook,'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','Product.xlsx')],$token,true,true);
     pxCheck($import[0]===200&&$import[1]['draft']['items'][0]['description']==='HTTP imported description','HTTP import failed: '.$import[2]);pxCheck($m->snapshot()['version']===$before,'HTTP import wrote business data');
+    // Saved catalogue images must not make an otherwise small workbook exceed 32 MB.
+    $largeRelative='controller/uploads/'.$name.'/large.png';$stored[]=$largeRelative;
+    mkdir(dirname($root.'/'.$largeRelative),0700,true);
+    $chunk=static fn(string $type,string $data):string=>pack('N',strlen($data)).$type.$data.pack('N',crc32($type.$data));
+    $pixels='';for($i=0;$i<1024;$i++)$pixels.="\0".random_bytes(1024*3);
+    $largeBytes="\x89PNG\r\n\x1a\n".$chunk('IHDR',pack('NNCCCCC',1024,1024,8,2,0,0,0)).$chunk('IDAT',gzcompress($pixels,1)).$chunk('IEND','');
+    unset($pixels);file_put_contents($root.'/'.$largeRelative,$largeBytes);
+    pxCheck(strlen($largeBytes)*12>ProductExcelWorkbook::MAX_BYTES,'Large-image fixture is too small');
+    $pdo->beginTransaction();
+    try {
+        $insert=$pdo->prepare('INSERT INTO images(variation_id,link)VALUES(3,?)');$largeIds=[];
+        for($i=0;$i<12;$i++){$insert->execute([$largeRelative]);$largeIds[]=$pdo->lastInsertId();}
+        $before=$m->snapshot();$largeBook=ProductExcelWorkbook::export($m,$before);$workbooks[]=$largeBook;
+        pxCheck(filesize($largeBook)<2*1024*1024,'Saved images were embedded at full size');
+        $roundTrip=ProductExcelWorkbook::import($m,$largeBook);
+        pxCheck(!$roundTrip['issues']&&!$roundTrip['attachments'],'Unchanged previews replaced original images');
+        pxCheck($m->snapshot()['version']===$before['version']&&file_get_contents($root.'/'.$largeRelative)===$largeBytes,'Preview export/import modified saved data');
+        $z=new ZipArchive();$z->open($largeBook);$preview=$z->getFromName('xl/media/image3.png');$size=getimagesizefromstring($preview);
+        pxCheck($size&&max($size[0],$size[1])<=256&&strlen($preview)<=65536,'Preview is not bounded');
+        $z->addFromString('xl/media/image3.png',file_get_contents($png));$z->close();
+        $replacement=ProductExcelWorkbook::import($m,$largeBook);
+        pxCheck(count($replacement['attachments'])===1&&$replacement['attachments'][0]['key']==='r:'.$largeIds[0],'Replacing a preview lost its owning image');
+    } finally { $pdo->rollBack(); }
+    $pendingBook=ProductExcelWorkbook::export($m,pxDraft($m),['images'=>['r:1'=>['link'=>['tmp_name'=>$root.'/'.$largeRelative,'name'=>'large.png']]]]);$workbooks[]=$pendingBook;
+    $pending=ProductExcelWorkbook::import($m,$pendingBook);
+    pxCheck(count($pending['attachments'])===1&&base64_decode($pending['attachments'][0]['data'])===$largeBytes,'Large pending upload was reduced to a preview');
+    echo "PASS large saved-image previews, original-file preservation, picture replacement identity and full-size pending uploads.\n";
     file_put_contents($temp.'/snapshot.json',json_encode($m->snapshot()));copy($httpBook,$temp.'/roundtrip.xlsx');
     echo "PASS HTTP authentication, supplier ownership, CSRF, image upload, Excel download/import and explicit-save boundary.\n";
     if(in_array('--serve',$argv,true)){echo 'Browser fixture: http://127.0.0.1:'.$port."/__product_excel_test\n";echo 'Fixture files: '.$temp."\nPress Enter to clean up.\n";fgets(STDIN);}
