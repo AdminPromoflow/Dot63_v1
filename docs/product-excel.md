@@ -14,7 +14,27 @@ The left columns use the actual variation type names (for example Default, Mater
 
 ## Download and import
 
-**Download Excel** exports the current draft as `.xlsx`, including pending uploads. The file contains Summary, Variations, Items, Images, Quantities and Promotions sheets, plus a hidden options sheet. Product details are editable in Summary; each list is editable in its own sheet. Each entity sheet has 50 prepared rows for additions, dropdowns, filters and stable references. IDs, SKUs, references and file paths are protected. To sort a sheet in desktop Excel, its password-free sheet protection may need to be removed; keep the reference columns intact.
+**Download Excel** exports the current draft as `.xlsx`, including pending uploads. The file contains Summary, Variations, Items, Images, Quantities and Promotions sheets, plus a hidden options sheet. Product details are editable in Summary; each list is editable in its own sheet. Each entity sheet starts with 50 prepared rows for additions, dropdowns, filters and stable references. This is not an import limit: remove the password-free sheet protection to append more rows, up to 5,000 total product records. Existing IDs, SKUs, references and file paths must stay unchanged.
+
+For an appended row, enter a unique **Reference** such as `n:lanyard-51` or `n:price-1750`, and leave **ID** and **SKU** empty. The reference is `n:` followed by 1–72 letters, digits, underscores or hyphens. References must be unique within each sheet, including when compared without letter case. It does not have to be issued by the export. Keep it unchanged on subsequent imports so the same record is updated instead of added again. Reference is required; blank references and duplicates are rejected. To connect new rows, enter the variation reference in **Parent** or **Variation** (either `n:lanyard-51` or `Printed strap [n:lanyard-51]`). New rows can refer to variations later in the sheet. Existing exported workbooks also support these additions after the importer is updated.
+
+### Delivery options and bulk updates
+
+Both **Variations** and **Quantities** accept a JSON list in **Delivery options**. For 10 working days at +20% and 6 working days at +45%, use:
+
+```json
+[{"days":10,"value":20,"type":"percentage"},{"days":6,"value":45,"type":"percentage"}]
+```
+
+Use `20` for 20%, not `0.20` or `20%`. `amount` is a fixed GBP surcharge; `percentage` applies to the product and extras subtotal. Include the actual standard lead time as another option with `value: 0` if the product also offers standard delivery. For Copse Pop's single 25-working-day option at £0, use:
+
+```json
+[{"days":25,"value":0,"type":"amount"}]
+```
+
+Copy this cell down the required rows on **Variations** and **Quantities**, upload, review, then **Save changes**. A changed list replaces that row's previous options and synchronizes its individual delivery fields. The preview retains the configured working days, including free options. With **Delivery options** blank, the individual **Delivery days**, **Delivery surcharge** and **Surcharge type** columns define a single option (for example `25`, `0`, `Amount`). To remove a row's delivery configuration, clear **Delivery options**, **Delivery days** and **Delivery surcharge** together. `[]` explicitly clears an options list.
+
+Only delivery days common to all configured selected variations and applicable quantity tiers are offered. Surcharges from those rows are added together. Put express surcharges on the print method once; other selected rows should have no delivery configuration or offer the same days at zero surcharge. A root containing only 25 days restricts the product to that standard option. Negative product extras such as a `-0.04` **Extra per unit** and `20` **Extra per design** remain in **Price**, separate from delivery surcharges.
 
 Use **Delete = Yes** to remove a record. Omitted rows are preserved. Deleting a variation branch requires marking its descendants and dependent records too; the web hierarchy editor does this together. Existing ordered variations cannot be deleted. Do not rename sheets or their column headings. Workbooks must originate from the same product; unrelated spreadsheets, formulas, macros and external image relationships are rejected.
 

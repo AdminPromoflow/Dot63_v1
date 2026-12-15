@@ -23,12 +23,8 @@ export function commonDelivery(catalog, selectedIds, priceId, quantity, subtotal
     });
     return {days:day, pence:breakdown.reduce((sum,item)=>sum+item.pence,0), breakdown};
   });
-  // A zero-surcharge result uses the shared 15-working-day preview policy.
-  // Keep paid options keyed by their original day, even when that day is 15.
-  const freeOption = options.find(option => option.pence === 0);
-  const displayedOptions = options.filter(option => option.pence !== 0);
-  if (freeOption) displayedOptions.unshift({...freeOption, days:15, key:'free-15'});
-  return {configured:true, options:displayedOptions};
+  // Free delivery retains the configured working days, just like paid options.
+  return {configured:true, options};
 }
 
 export function renderDelivery(container, result, selected) {

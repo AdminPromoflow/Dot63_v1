@@ -62,8 +62,22 @@ final class ProductExcel
     }
     public function mappedKey(string $entity,string $key): ?string { return $this->rows('SELECT record_key FROM product_excel_keys WHERE product_id=? AND entity=? AND client_key=?',[$this->pid,$entity,$key])[0]['record_key']??null; }
     private function rememberKey(string $e,string $key,string $record): void { $this->exec('INSERT INTO product_excel_keys(product_id,entity,client_key,record_key) VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE record_key=VALUES(record_key)',[$this->pid,$e,$key,$record]); }
-    public function rememberWorkbook(string $token,array $manifest): void { $this->exec('INSERT INTO product_excel_workbooks(token,product_id,manifest)VALUES(?,?,?)',[$token,$this->pid,json_encode($manifest,JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE)]); }
-    public function workbook(string $token): array { $r=$this->rows('SELECT manifest FROM product_excel_workbooks WHERE token=? AND product_id=?',[$token,$this->pid])[0]??null;if(!$r)throw new InvalidArgumentException('This workbook does not belong to this product.');return json_decode($r['manifest'],true,512,JSON_THROW_ON_ERROR); }
+    public function rememberWorkbook(string $token,array $manifest): void
+    {
+        // Large price lists repeat snapshot data; compress before hitting MySQL's packet limit.
+        $json=json_encode($manifest,JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE|JSON_THROW_ON_ERROR);
+        $compressed=gzencode($json,6);if($compressed===false)throw new RuntimeException('Cannot prepare workbook references.');
+        $this->exec('INSERT INTO product_excel_workbooks(token,product_id,manifest)VALUES(?,?,?)',[$token,$this->pid,'gzip:'.base64_encode($compressed)]);
+    }
+    public function workbook(string $token): array
+    {
+        $r=$this->rows('SELECT manifest FROM product_excel_workbooks WHERE token=? AND product_id=?',[$token,$this->pid])[0]??null;
+        if(!$r)throw new InvalidArgumentException('This workbook does not belong to this product.');
+        $json=$r['manifest'];
+        // Previously exported workbooks retain their original plain-JSON manifests.
+        if(strpos($json,'gzip:')===0){$compressed=base64_decode(substr($json,5),true);$json=$compressed===false?false:gzdecode($compressed);if($json===false)throw new RuntimeException('Workbook references are damaged. Download a new file.');}
+        return json_decode($json,true,512,JSON_THROW_ON_ERROR);
+    }
     public function validate(array $draft,?array $snap=null,array $attachments=[]): array
     {
         $snap=$snap??$this->snapshot();$clean=[];$issues=[];$total=0;
@@ -84,8 +98,8 @@ final class ProductExcel
             $base=array_column($snap[$e],null,'key');$seen=[];$clean[$e]=[];
             foreach($incoming as $r){
                 if(!is_array($r))throw new InvalidArgumentException('Invalid record.');$key=$r['key']??'';
-                if(!is_string($key)||!preg_match('/^(?:r:[1-9][0-9]*(?:_[1-9][0-9]*)?|n:[a-zA-Z0-9_-]{16,72})$/D',$key)||isset($seen[$key]))throw new InvalidArgumentException('Invalid or duplicate record reference.');
-                $seen[$key]=true;$old=$base[$key]??null;
+                if(!is_string($key)||!preg_match('/^(?:r:[1-9][0-9]*(?:_[1-9][0-9]*)?|n:[a-zA-Z0-9_-]{1,72})$/D',$key)||isset($seen[strtolower($key)]))throw new InvalidArgumentException('Invalid or duplicate record reference.');
+                $seen[strtolower($key)]=true;$old=$base[$key]??null;
                 if(!$old&&(strpos($key,'r:')===0||$this->mappedKey($e,$key)!==null)){$issue($e,$key,'id','This record changed or was already saved. Reload or import the workbook again.');continue;}
                 if((string)($r['id']??'')!==(string)($old['id']??''))$issue($e,$key,'id','This ID is protected.');
                 foreach(self::FIELDS[$e]as$f=>$label){if(isset($r[$f])&&!is_scalar($r[$f]))throw new InvalidArgumentException('Invalid cell value.');$r[$f]=(string)($r[$f]??'');if(strlen($r[$f])>65000)$issue($e,$key,$f,'This cell is too long.');}
@@ -113,7 +127,12 @@ final class ProductExcel
                 }
                 if(in_array($e,['variations','quantities'],true)&&$changed){
                     try{DeliveryPrice::normalizeDays($r['delivery_time_days']);DeliveryPrice::normalize($r['delivery_price'],$r['delivery_price_type']);if(!in_array($r['delivery_price_type'],['percentage','amount'],true))throw new InvalidArgumentException('Choose a surcharge type.');
-                        if($r['delivery_options']!==''){ $options=json_decode($r['delivery_options'],true,32,JSON_THROW_ON_ERROR);if(!is_array($options)||count($options)>30)throw new InvalidArgumentException('Use at most 30 delivery options.');$days=[];foreach($options as$o){if(!is_array($o))throw new InvalidArgumentException('Invalid delivery option.');$d=DeliveryPrice::normalizeDays($o['days']??null);DeliveryPrice::normalize($o['value']??null,$o['type']??'');if(isset($days[(string)$d]))throw new InvalidArgumentException('Delivery days must be distinct.');$days[(string)$d]=true;} }
+                        if($r['delivery_options']!==''){
+                            $options=json_decode($r['delivery_options'],true,32,JSON_THROW_ON_ERROR);
+                            if(!is_array($options)||array_values($options)!==$options||count($options)>30)throw new InvalidArgumentException('Use a JSON list of at most 30 delivery options, for example [{"days":10,"value":20,"type":"percentage"}].');
+                            $normalized=DeliveryOptions::normalize($options);
+                            if(!$old||$r['delivery_options']!==$old['delivery_options'])$r['delivery_options']=json_encode($normalized);
+                        }
                     }catch(Throwable $ex){$issue($e,$key,'delivery_options',$ex->getMessage());}
                 }
                 if($e==='promotions'&&$changed){

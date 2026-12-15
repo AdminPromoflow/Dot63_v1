@@ -17,6 +17,18 @@ function pxCell(string $file,int $sheet,string $ref,string $value): void {
     $found=false;foreach($d->getElementsByTagName('c')as$c)if($c->getAttribute('r')===$ref){while($c->firstChild)$c->removeChild($c->firstChild);$c->setAttribute('t','inlineStr');$is=$d->createElement('is');$t=$d->createElement('t');$t->appendChild($d->createTextNode($value));$is->appendChild($t);$c->appendChild($is);$found=true;break;}
     pxCheck($found,'Cell missing: '.$ref);$z->addFromString($part,$d->saveXML());$z->close();
 }
+/** Append real worksheet rows beyond the 50 exported templates, without changing the manifest. */
+function pxAppend(string $file,int $sheet,string $entity,array $records): int {
+    $z=new ZipArchive();$z->open($file);$part='xl/worksheets/sheet'.$sheet.'.xml';$d=new DOMDocument();$d->loadXML($z->getFromName($part));
+    $ns=$d->documentElement->namespaceURI;$data=$d->getElementsByTagNameNS($ns,'sheetData')->item(0);$n=0;
+    foreach($data->getElementsByTagNameNS($ns,'row')as$row)$n=max($n,(int)$row->getAttribute('r'));
+    $first=$n+1;$fields=['key'=>'Reference','id'=>'ID']+($entity==='variations'?['sku'=>'SKU']:[])+ProductExcel::FIELDS[$entity]+['_deleted'=>'Delete'];
+    foreach($records as$record){$n++;$row=$d->createElementNS($ns,'row');$row->setAttribute('r',(string)$n);
+        foreach(array_keys($fields)as$col=>$field){$cell=$d->createElementNS($ns,'c');$cell->setAttribute('r',ProductExcelWorkbook::col($col).$n);$cell->setAttribute('t','inlineStr');$is=$d->createElementNS($ns,'is');$t=$d->createElementNS($ns,'t');$t->appendChild($d->createTextNode((string)($record[$field]??'')));$is->appendChild($t);$cell->appendChild($is);$row->appendChild($cell);}
+        $data->appendChild($row);
+    }
+    $z->addFromString($part,$d->saveXML());$z->close();return $first;
+}
 function pxThrows(callable $fn,string $message,?int $code=null): void {
     try{$fn();}catch(Throwable $e){if($code!==null)pxCheck($e->getCode()===$code,$message.': '.$e->getMessage());return;}
     throw new RuntimeException($message);
@@ -64,6 +76,9 @@ try {
     $newItem=$m->mappedKey('items',$d['items'][4]['key']);$pdo->exec("UPDATE items SET description='Later edit' WHERE item_id=".substr($newItem,2));$reimport=ProductExcelWorkbook::import($m,$book);pxCheck((bool)array_filter($reimport['issues'],fn($i)=>$i['key']===$newItem&&$i['code']==='conflict'),'Repeated new item overwrote later edit');
     $book=ProductExcelWorkbook::export($m,pxDraft($m));$workbooks[]=$book;
     $import=ProductExcelWorkbook::import($m,$book);pxCheck(!$import['issues']&&count($import['draft']['items'])===5,'Unchanged round trip failed');
+    $storedManifest=$pdo->query('SELECT token,manifest FROM product_excel_workbooks ORDER BY created_at DESC,token')->fetchAll();
+    foreach($storedManifest as$record){pxCheck(strpos($record['manifest'],'gzip:')===0,'Workbook manifest was not compressed');$plain=json_encode($m->workbook($record['token']));$stmt=$pdo->prepare('UPDATE product_excel_workbooks SET manifest=? WHERE token=?');$stmt->execute([$plain,$record['token']]);}
+    pxCheck(!ProductExcelWorkbook::import($m,$book)['issues'],'Legacy plain-JSON workbook no longer imports');
     pxCell($book,3,'E2','Imported description');$before=$m->snapshot()['version'];$import=ProductExcelWorkbook::import($m,$book);pxCheck($import['draft']['items'][0]['description']==='Imported description','Item description not imported');pxCheck($m->snapshot()['version']===$before,'Import saved without explicit Save');
     $pdo->exec("UPDATE items SET description='Server edit' WHERE item_id=1");$import=ProductExcelWorkbook::import($m,$book);pxCheck((bool)array_filter($import['issues'],fn($i)=>$i['code']==='conflict'),'Stale cell conflict missing');
     pxCell($book,3,'B2','9999');pxThrows(fn()=>ProductExcelWorkbook::import($m,$book),'Protected ID accepted');pxCell($book,3,'B2','1');
@@ -87,6 +102,50 @@ try {
     $d=pxDraft($m);$d['quantities'][0]['price']='2.80';pxCheck($m->save($d)['success'],'Delivery batch save failed');pxCheck(count(json_decode($m->snapshot()['quantities'][0]['delivery_options'],true))===2,'Secondary delivery option erased');
     $unsafe=ProductExcelWorkbook::export($m,pxDraft($m));$workbooks[]=$unsafe;$z=new ZipArchive();$z->open($unsafe);$xml=$z->getFromName('xl/worksheets/sheet3.xml');$xml=str_replace('<is><t xml:space="preserve">Server edit</t></is>','<f>1+1</f><v>2</v>',$xml);$z->addFromString('xl/worksheets/sheet3.xml',$xml);$z->close();pxThrows(fn()=>ProductExcelWorkbook::import($m,$unsafe),'Formula accepted');
     echo "PASS atomic saves, ownership, root/cycle validation, ordering/reparenting, local promotions, approval workflow, NULL preservation, XLSX round trips/conflicts and embedded images.\n";
+
+    // Ian's lanyard-sized workbook: 180 user-issued variation references and 1,750 price tiers.
+    $pdo->exec("INSERT INTO products(SKU,name,supplier_id,group_id,status)VALUES('LANYARD-BULK-TEST','Bulk lanyard',1,1,0)");$bulkId=(int)$pdo->lastInsertId();
+    $pdo->exec("INSERT INTO variations(SKU,name,product_id,price_display_mode)VALUES('BULK-ROOT','Default',$bulkId,'prices')");$bulkRoot='r:'.$pdo->lastInsertId();
+    $bulk=new ProductExcel($pdo,$bulkId);$bulkBook=ProductExcelWorkbook::export($bulk,pxDraft($bulk));$workbooks[]=$bulkBook;
+    $express='[{"days":25,"value":0,"type":"amount"},{"days":10,"value":20,"type":"percentage"},{"days":6,"value":45,"type":"percentage"}]';
+    $newVariations=[];$newTiers=[];
+    for($i=0;$i<180;$i++)$newVariations[]=['key'=>'n:lanyard-'.$i,'name'=>$i===178?'Safety break removal':($i===179?'Pantone match':'Option '.$i),'type_id'=>'1','parent_key'=>$i===0?'Parent [n:lanyard-179]':$bulkRoot,'price_display_mode'=>$i===178?'variation':($i===179?'one_off':''),'delivery_options'=>$i===0?$express:''];
+    for($i=0;$i<1750;$i++){$option=$i%180;$tier=intdiv($i,180);$newTiers[]=['key'=>'n:price-'.$i,'variation_key'=>'n:lanyard-'.$option,'min_quantity'=>(string)(100*$tier+1),'max_quantity'=>(string)(100*($tier+1)),'price'=>$option===178?'-0.04':($option===179?'20':'1.50'),'delivery_options'=>$i===1?$express:''];}
+    $firstVariation=pxAppend($bulkBook,2,'variations',$newVariations);pxAppend($bulkBook,5,'quantities',$newTiers);
+    pxCheck($firstVariation===53,'Bulk rows did not start beyond the templates');
+    $before=$bulk->snapshot()['version'];$import=ProductExcelWorkbook::import($bulk,$bulkBook);
+    pxCheck(!$import['issues']&&count($import['draft']['variations'])===181&&count($import['draft']['quantities'])===1750,'Large workbook import failed');
+    $duplicate=$import['draft'];$duplicate['variations'][2]['key']='n:LANYARD-0';pxThrows(fn()=>$bulk->validate($duplicate),'Case-insensitive duplicate reference accepted');
+    pxCheck($bulk->snapshot()['version']===$before,'Bulk import wrote business data');
+    $check=$bulk->validate($import['draft']);pxCheck(!$check['issues'],'Bulk draft validation failed: '.json_encode($check['issues']));
+    pxCheck($bulk->save($import['draft'])['success'],'Bulk save failed');
+    $import=ProductExcelWorkbook::import($bulk,$bulkBook);pxCheck(!$import['issues'],'Bulk repeat import conflicted: '.json_encode(array_slice($import['issues'],0,3)));
+    pxCheck($bulk->save($import['draft'])['success'],'Bulk repeat save failed');$bulkSnapshot=$bulk->snapshot();
+    pxCheck(count($bulkSnapshot['variations'])===181&&count($bulkSnapshot['quantities'])===1750,'Bulk reimport duplicated records');
+    $byKey=array_column($bulkSnapshot['variations'],null,'key');$byTier=array_column($bulkSnapshot['quantities'],null,'key');
+    pxCheck($byKey[$bulk->mappedKey('variations','n:lanyard-0')]['parent_key']===$bulk->mappedKey('variations','n:lanyard-179'),'New forward parent link lost');
+    pxCheck($byKey[$bulk->mappedKey('variations','n:lanyard-178')]['price_display_mode']==='variation'&&(float)$byTier[$bulk->mappedKey('quantities','n:price-178')]['price']===-0.04,'Negative unit extra lost');
+    pxCheck($byKey[$bulk->mappedKey('variations','n:lanyard-179')]['price_display_mode']==='one_off'&&(float)$byTier[$bulk->mappedKey('quantities','n:price-179')]['price']===20.0,'Pantone design extra lost');
+    foreach([['variations','n:lanyard-0'],['quantities','n:price-1']]as[$entity,$clientKey]){
+        $row=array_column($bulkSnapshot[$entity],null,'key')[$bulk->mappedKey($entity,$clientKey)];$options=DeliveryOptions::fromRow($row);
+        pxCheck(array_column($options,'days')===[6,10,25]&&array_column($options,'value')===['45','20','0'],'Delivery JSON did not survive import/save');
+        pxCheck($row['delivery_time_days']==='6'&&(float)$row['delivery_price']===45.0,'Legacy delivery fields were not synchronized');
+    }
+    $roundTrip=ProductExcelWorkbook::export($bulk,$bulkSnapshot);$workbooks[]=$roundTrip;pxCheck(!ProductExcelWorkbook::import($bulk,$roundTrip)['issues'],'Large saved workbook round trip failed');
+    // Duplicate, existing/foreign reference and copied-ID attempts still fail.
+    foreach([['A','n:lanyard-1'],['A','n:LANYARD-1'],['A','r:6'],['A','n:bad ref'],['A',''],['B','6'],['C','PX-OTHER']]as[$col,$value]){
+        pxCell($bulkBook,2,$col.$firstVariation,$value);pxThrows(fn()=>ProductExcelWorkbook::import($bulk,$bulkBook),'Unsafe appended reference or identity accepted');pxCell($bulkBook,2,$col.$firstVariation,$col==='A'?'n:lanyard-0':'');
+    }
+    $bad=pxDraft($bulk);
+    foreach(['[{"days":10,"type":"percentage"}]','[{"value":20,"type":"percentage"}]','[{"days":10,"value":-1,"type":"amount"}]','[{"days":10,"value":20,"type":"bad"}]','[{"days":10,"value":20,"type":"percentage"},{"days":10,"value":45,"type":"percentage"}]','{"option":{"days":10,"value":20,"type":"percentage"}}']as$json){$bad['variations'][1]['delivery_options']=$json;pxCheck((bool)$bulk->validate($bad)['issues'],'Malformed delivery options accepted: '.$json);}
+    // Bulk replacement clears old express choices on both sheets; clearing a leaf stays empty.
+    $standard='[{"days":25,"value":0,"type":"amount"}]';$d=pxDraft($bulk);
+    foreach(['variations','quantities']as$entity)foreach($d[$entity]as&$row)$row['delivery_options']=$standard;unset($row);
+    $copseBook=ProductExcelWorkbook::export($bulk,$d);$workbooks[]=$copseBook;
+    $import=ProductExcelWorkbook::import($bulk,$copseBook);pxCheck(!$import['issues']&&$bulk->save($import['draft'])['success'],'Bulk standard delivery replacement failed');
+    foreach(['variations','quantities']as$entity)foreach($bulk->snapshot()[$entity]as$row)pxCheck(DeliveryOptions::fromRow($row)===[['days'=>25,'value'=>'0','type'=>'amount']],'Old delivery option survived bulk replacement');
+    $d=pxDraft($bulk);$d['variations'][1]['delivery_options']='[]';pxCheck($bulk->save($d)['success'],'Explicit options clear failed');pxCheck(DeliveryOptions::fromRow($bulk->snapshot()['variations'][1])===[],'Cleared options retained a fallback');
+    echo "PASS 180 appended variations, 1,750 tiers, repeat imports, protected identities, signed extras, express JSON and bulk 25-day delivery replacement.\n";
 
     // Authenticated loopback fixture uses only the temporary database and session directory.
     $socket=stream_socket_server('tcp://127.0.0.1:0');$port=(int)substr(strrchr(stream_socket_get_name($socket,false),':'),1);fclose($socket);
