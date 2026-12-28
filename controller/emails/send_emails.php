@@ -500,7 +500,7 @@ class EmailsSender
         $mail->Host = $this->environmentValue('DOT63_SMTP_HOST', 'smtp.hostinger.com');
         $mail->Port = (int)$this->environmentValue('DOT63_SMTP_PORT', '587');
         $mail->SMTPAuth = true;
-        $mail->Username = $this->environmentValue('DOT63_SMTP_USERNAME', 'admin@lanyardsforyou.com');
+        $mail->Username = $this->environmentValue('DOT63_SMTP_USERNAME', 'admin@promoflow.net');
         $mail->Password = $this->environmentValue('DOT63_SMTP_PASSWORD', '');
         if ($mail->Password === '') {
             throw new RuntimeException('DOT63_SMTP_PASSWORD must be configured before sending email.');
@@ -509,7 +509,7 @@ class EmailsSender
         $mail->Timeout = max(5, (int)$this->environmentValue('DOT63_SMTP_TIMEOUT', '15'));
         $mail->CharSet = 'UTF-8';
         $mail->Encoding = 'base64';
-        $mail->Hostname = $this->environmentValue('DOT63_SMTP_HELO_HOST', 'lanyardsforyou.com');
+        $mail->Hostname = $this->environmentValue('DOT63_SMTP_HELO_HOST', 'promoflow.net');
 
         $fromEmail = $this->environmentValue('DOT63_SMTP_FROM_EMAIL', $mail->Username);
         $fromName = $this->environmentValue('DOT63_SMTP_FROM_NAME', '.63');

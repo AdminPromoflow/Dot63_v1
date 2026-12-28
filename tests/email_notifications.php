@@ -3,7 +3,14 @@
 declare(strict_types=1);
 if (PHP_SAPI !== 'cli') { http_response_code(404); exit; }
 
-
+// Exercise the defaults even when the invoking shell has its own mailbox settings.
+foreach (['USERNAME', 'FROM_EMAIL', 'FROM_NAME', 'HELO_HOST'] as $setting) {
+    foreach (['', 'REDIRECT_', 'REDIRECT_REDIRECT_'] as $prefix) {
+        $key = $prefix . 'DOT63_SMTP_' . $setting;
+        putenv($key);
+        unset($_ENV[$key], $_SERVER[$key]);
+    }
+}
 putenv('DOT63_SMTP_PASSWORD=non-secret-test-value');
 putenv('DOT63_PUBLIC_URL=https://lanyardsforyou.com');
 require_once __DIR__ . '/../controller/emails/send_emails.php';
@@ -17,14 +24,18 @@ final class RecordingEmailsSender extends EmailsSender
 
     protected function deliver(PHPMailer $mail): bool
     {
+        $address = 'admin@promoflow.net';
+        assertEmailNotification($mail->Username === $address, 'Incorrect SMTP login.');
+        assertEmailNotification($mail->From === $address && $mail->FromName === '.63', 'Incorrect From header.');
+        assertEmailNotification($mail->Sender === $address, 'Incorrect SMTP envelope sender.');
+        assertEmailNotification(array_keys($mail->getReplyToAddresses()) === [$address], 'Incorrect Reply-To header.');
+        assertEmailNotification($mail->Hostname === 'promoflow.net', 'Incorrect SMTP HELO hostname.');
         if ($this->buildMime && !$mail->preSend()) throw new RuntimeException('Unable to build MIME message.');
         $this->messages[] = [
             'subject' => $mail->Subject,
             'recipients' => $mail->getToAddresses(),
             'body' => $mail->Body,
             'alt_body' => $mail->AltBody,
-            'hostname' => $mail->Hostname,
-            'sender' => $mail->Sender,
             'attachments' => $mail->getAttachments(),
             'mime' => $this->buildMime ? $mail->getSentMIMEMessage() : '',
         ];
@@ -83,14 +94,6 @@ assertEmailNotification($customer->sendEmailCustomerRegistration(), 'Customer re
 assertEmailNotification(
     recipientEmails($customer->messages[0]) === ['customer@example.test'],
     'Customer registration notification has an unexpected recipient.'
-);
-assertEmailNotification(
-    $customer->messages[0]['hostname'] === 'lanyardsforyou.com',
-    'The public SMTP HELO hostname is not configured.'
-);
-assertEmailNotification(
-    $customer->messages[0]['sender'] === 'admin@lanyardsforyou.com',
-    'The SMTP envelope sender is not configured.'
 );
 
 $payment = new RecordingEmailsSender();

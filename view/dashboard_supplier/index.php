@@ -1,4 +1,12 @@
-<?php require_once __DIR__ . '/../../controller/security/bootstrap.php'; ?>
+<?php
+require_once __DIR__ . '/../../controller/security/bootstrap.php';
+Dot63Security::startSession();
+if (empty($_SESSION['login']) || empty($_SESSION['email'])) {
+    header('Location: ../log_inSupplier/index.php');
+    exit;
+}
+header('Cache-Control: no-store');
+?>
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -9,7 +17,7 @@
   <meta name="description" content="" />
   <meta name="author" content="Promoflow" />
   <meta name="keywords" content="" />
-  <title>dashboard_supplier</title>
+  <title>Supplier Dashboard | Dot63</title>
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
