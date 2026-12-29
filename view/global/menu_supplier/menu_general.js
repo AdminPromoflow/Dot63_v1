@@ -68,34 +68,23 @@ class Menu_Supplier {
   // ====== VERIFICAR LOGIN ======
 
   async verifyLogin() {
+    const onAuthPage = /\/view\/(?:log_inSupplier|sign_up_supplier)\/(?:index\.php)?$/i.test(window.location.pathname);
     const url = "../../controller/users/login.php";
     const data = {
       action: "verify_login_supplier"
     };
     try {
       const response = await this.makeRequest(url, data);
-      //  alert(JSON.stringify(data));
-
-      // Más claro: si NO está logueado
-      if (response['response'] !== true) {
-        if (window.location.href.slice(-29) != "view/log_inSupplier/index.php") {
-          if (window.location.href.slice(-31) != "view/sign_up_supplier/index.php") {
-            window.location.href = "../../view/log_inSupplier/index.php";
-          }
-        }
-        this.showHideLogoutButton(false);
-      }
-      // Si está logueado y está en login o sign up -> mandar al dashboard
-      else if (window.location.href.slice(-29) == "view/log_inSupplier/index.php" || window.location.href.slice(-29) == "view/sign_up_supplier/index.php") {
+      const loggedIn = response.response === true;
+      this.showHideLogoutButton(loggedIn);
+      if (!loggedIn && !onAuthPage) {
+        window.location.href = "../../view/log_inSupplier/index.php";
+      } else if (loggedIn && onAuthPage) {
         window.location.href = "../../view/dashboard_supplier/index.php";
-        this.showHideLogoutButton(true);
-      }
-      // Logueado y en cualquier otra página
-      else {
-        this.showHideLogoutButton(true);
       }
     } catch (error) {
-      alert("Error de red. Intenta nuevamente.");
+      // On public pages the form reports failures when the user submits it.
+      if (!onAuthPage) alert("Unable to verify your session. Refresh the page and try again.");
     }
   }
 

@@ -106,31 +106,15 @@ class Users {
     }
   }
 
-  public function getPasswordUserByEmail() {
-    if (empty($this->email)) {
-      return null; // Asegúrate de llamar antes a setEmail($email)
-    }
+  public function getPasswordUserByEmail(): ?string {
+    if (empty($this->email)) return null;
 
-    try {
-      $pdo = $this->connection->getConnection();
-      $sql = $pdo->prepare("SELECT `password`
-        FROM `suppliers`
-        WHERE `email` = :email
-        LIMIT 1
-      ");
-      $sql->bindParam(':email', $this->email, PDO::PARAM_STR);
-      $sql->execute();
-
-      $row = $sql->fetch(PDO::FETCH_ASSOC);
-      if (!$row || empty($row['password'])) {
-        return null; // No existe usuario o no tiene password guardado
-      }
-
-      return (string)$row['password']; // Devuelve el hash (para password_verify)
-    } catch (PDOException $e) {
-      error_log('getPasswordUserByEmail error (' . $this->email . '): ' . $e->getMessage());
-      return null; // No lances excepción para no romper el flujo de login
-    }
+    $sql = $this->connection->getConnection()->prepare(
+      "SELECT `password` FROM `suppliers` WHERE `email` = :email LIMIT 1"
+    );
+    $sql->execute(['email' => $this->email]);
+    $hash = $sql->fetchColumn();
+    return $hash === false ? null : $hash;
   }
 
   public function getIdSupplierByEmail() {

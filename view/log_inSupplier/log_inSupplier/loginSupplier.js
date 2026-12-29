@@ -1,5 +1,7 @@
 class ClassLogin {
   constructor() {
+    this.emailHelp = document.getElementById("email-help");
+    this.passHelp = document.getElementById("pass-help");
     const togglePassword = document.querySelector(".toggle-pass");
     togglePassword?.addEventListener("click", () => this.handleTogglePasswordClick(togglePassword));
     loginEnter.addEventListener("click", () => {
@@ -7,25 +9,51 @@ class ClassLogin {
     });
     email.addEventListener('keydown', event => this.handleEmailKeydown(event));
     password.addEventListener('keydown', event => this.handlePasswordKeydown(event));
+    email.addEventListener('input', () => {
+      this.emailHelp.textContent = "";
+      this.passHelp.textContent = "";
+    });
+    password.addEventListener('input', () => { this.passHelp.textContent = ""; });
   }
 
   async loginSupplier() {
+    if (loginEnter.disabled) return;
+    email.value = email.value.trim();
+    this.emailHelp.textContent = email.validity.valid ? "" : "Enter a valid email address.";
+    this.passHelp.textContent = password.value ? "" : "Enter your password.";
+    if (!email.validity.valid || !password.value) {
+      (email.validity.valid ? password : email).focus();
+      return;
+    }
+
     const url = "../../controller/users/login.php";
     const data = {
       action: "requestLoginSupplier",
-      email: email.value.trim(),
+      email: email.value,
       password: password.value
     };
+    const invalidCredentials = "The email or password is incorrect.";
+    const unavailable = "Login is temporarily unavailable. Please try again later.";
+    loginEnter.disabled = true;
     try {
       const response = await this.makeRequest(url, data);
-      if (response.response === true) {
+      if (response?.response === true) {
         window.location.href = "../../view/dashboard_supplier/index.php";
-      } else {
-        alert(response.error || "Credenciales inválidas");
+        return;
       }
+      this.passHelp.textContent = response?.response === false ? invalidCredentials : unavailable;
     } catch (error) {
-      alert("Error de red. Intenta nuevamente.");
+      if (error.status === 401) {
+        this.passHelp.textContent = invalidCredentials;
+      } else if (error.status === 419) {
+        this.passHelp.textContent = "Your session expired. Refresh the page and try again.";
+      } else if (error instanceof TypeError) {
+        this.passHelp.textContent = "Unable to connect. Check your connection and try again.";
+      } else {
+        this.passHelp.textContent = unavailable;
+      }
     }
+    loginEnter.disabled = false;
   }
 
   handleTogglePasswordClick(togglePassword) {

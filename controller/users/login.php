@@ -58,34 +58,19 @@ class Login {
 
 
   private function loginSupplier(array $data) {
-    header('Content-Type: application/json; charset=utf-8');
+    $email = is_string($data['email'] ?? null) ? trim($data['email']) : '';
+    $password = is_string($data['password'] ?? null) ? $data['password'] : '';
 
-    // ===== Input (validation is handled in JS, as you indicated) =====
-    $email    = isset($data['email']) ? trim($data['email']) : '';
-    $password = $data['password'] ?? '';
-
-    // ===== Models / DB =====
-    $connection = new Database();
-
-    // Use setEmail() and then getPasswordUserByEmail()
-    $user = new Users($connection);
+    $user = new Users(new Database());
     $user->setEmail($email);
-
-    // Must return the password hash (string). If your method returns an array, adapt this line.
-    $storedHash = $user->getPasswordUserByEmail();
-    // Example if it returned an array:
-    // $row = $user->getPasswordUserByEmail();
-    // $storedHash = $row['password_hash'] ?? $row['password'] ?? null;
-
-    // User doesn't exist or no stored hash
-    if (!$storedHash) {
-      http_response_code(401);
-      echo json_encode(['response' => false, 'error' => 'Invalid credentials']);
-      return;
+    try {
+      $storedHash = $user->getPasswordUserByEmail();
+    } catch (PDOException $error) {
+      error_log('Supplier login query failed. SQLSTATE ' . $error->getCode());
+      Dot63Security::fail(503, 'Login is temporarily unavailable. Please try again later.');
     }
 
-    // Password verification
-    if (!password_verify($password, $storedHash)) {
+    if (!$storedHash || !password_verify($password, $storedHash)) {
       http_response_code(401);
       echo json_encode(['response' => false, 'error' => 'Invalid credentials']);
       return;

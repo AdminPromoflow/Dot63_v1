@@ -730,19 +730,23 @@
 .var-option {
   position: relative;
   min-width: 0;
-  min-height: 72px;
-  padding: 9px;
+  padding: 12px 9px;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   overflow: hidden;
   border: 1px solid var(--line);
   border-radius: 12px;
   color: var(--ink);
   background: #fff;
-  text-align: left;
+  text-align: center;
   cursor: pointer;
   transition: border-color 150ms ease, transform 150ms ease, box-shadow 150ms ease;
+}
+
+.var-options:has(.opt-price-extra) .var-option {
+  padding-top: 2rem;
 }
 
 .var-option:hover {
@@ -767,9 +771,8 @@
 }
 
 .var-thumb {
-  width: 46px;
-  height: 46px;
-  flex: 0 0 46px;
+  width: 54px;
+  height: 54px;
   object-fit: cover;
   border: 1px solid var(--line);
   border-radius: 9px;
@@ -777,9 +780,8 @@
 }
 
 .opt-copy {
-  min-width: 0;
+  width: 100%;
   display: grid;
-  gap: 3px;
 }
 
 .opt-main {
@@ -787,13 +789,20 @@
   font-size: 0.72rem;
   font-weight: 700;
   line-height: 1.35;
+  text-wrap: balance;
   overflow-wrap: anywhere;
 }
 
 .opt-price-extra {
+  position: absolute;
+  top: 6px;
+  right: 9px;
+  max-width: calc(100% - 18px);
   color: var(--accent-dark);
-  font-size: 0.6rem;
+  font-size: 0.65rem;
   font-weight: 700;
+  line-height: 1.2;
+  text-align: right;
 }
 
 .opt-price-extra.is-unavailable {
