@@ -97,6 +97,24 @@ try {
 
     $jobs=new Jobs(new class($pdo) { private PDO $pdo; public function __construct(PDO $pdo){$this->pdo=$pdo;} public function getConnection(): PDO{return $this->pdo;} });
     $input=['sku'=>'LANYARD-TEST','price_id'=>1,'quantity'=>100,'variation_ids'=>[1,2,4,5,5]];
+    $pdo->exec("UPDATE variations SET delivery_time_days=3 WHERE variation_id=2;
+        UPDATE prices SET delivery_options=JSON_ARRAY(JSON_OBJECT('days',3,'type','amount','value',0),
+            JSON_OBJECT('days',7,'type','amount','value',0)) WHERE price_id=1;
+        UPDATE prices SET delivery_time_days=3 WHERE variation_id=5");
+    $selected=$jobs->addProductToJobs($input+['delivery_time_days'=>'3'],'delivery@example.test');
+    checkOption($selected['success'] && $selected['subtotal']===621.0,'Selected delivery changed job pricing');
+    $selectedId=(int)$selected['job_id'];
+    checkOption((string)$pdo->query("SELECT delivery_time_days FROM jobs WHERE job_id=$selectedId")->fetchColumn()==='3','Delivery selection not saved');
+    foreach (['7','2','-1','1.5'] as $days) {
+        $rejected=$jobs->addProductToJobs($input+['delivery_time_days'=>$days],'delivery@example.test');
+        checkOption(!$rejected['success'] && $rejected['status']===422,'Invalid delivery accepted');
+    }
+    $pdo->exec("UPDATE prices SET delivery_time_days=7 WHERE variation_id=5");
+    checkOption(!$jobs->updateCartItem($selectedId,200,'delivery@example.test')['success'],'Changed tier silently kept unavailable delivery');
+    $pdo->exec("UPDATE prices SET delivery_time_days=NULL WHERE variation_id=5;
+        UPDATE variations SET delivery_time_days=NULL WHERE variation_id=2;
+        UPDATE prices SET delivery_options=NULL WHERE price_id=1");
+    echo "PASS selected delivery time, option intersection, tier validation and unchanged subtotal.\n";
     $job=$jobs->addProductToJobs($input,'buyer@example.test');
     checkOption($job['success']&&$job['subtotal']===621.0&&$job['price_per_unit']===6.01,'100 units: expected (6.05 - .04) * 100 + 20');
     $id=(int)$job['job_id'];

@@ -26,13 +26,12 @@ $orderCards = [
     </div>
   </header>
 
-  <section class="ds-grid" role="tablist" aria-label="Order status">
+  <section class="ds-grid" aria-label="Order totals">
     <?php foreach ($orderCards as $key => [$label, $icon]): ?>
-      <button type="button" class="card stat" role="tab" id="tab-<?= $key ?>" data-filter="<?= $key ?>"
-              aria-controls="orders-panel" aria-selected="<?= $key === 'pending_proof' ? 'true' : 'false' ?>"
-              tabindex="<?= $key === 'pending_proof' ? 0 : -1 ?>">
+      <button type="button" class="card stat" data-filter="<?= $key ?>"
+              aria-controls="orders-panel" aria-pressed="<?= $key === 'pending_proof' ? 'true' : 'false' ?>">
         <span class="ds-stat-label"><?= $label ?></span>
-        <span class="stat-num" aria-hidden="true">—</span>
+        <span class="stat-num">—</span>
         <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
           <path d="<?= $icon ?>"/>
         </svg>
@@ -41,7 +40,7 @@ $orderCards = [
   </section>
 
   <section class="ds-columns ds-orders-layout" aria-label="Customer orders workspace">
-    <section class="card ds-orders" role="tabpanel" id="orders-panel" aria-labelledby="tab-pending_proof">
+    <section class="card ds-orders" aria-labelledby="supplier-orders-title">
       <header class="ds-orders-header">
         <h2 id="supplier-orders-title">Customer orders</h2>
         <button id="orders-refresh" class="ds-link" type="button">
@@ -58,16 +57,20 @@ $orderCards = [
           </svg>
           <input id="orders-search" type="search" maxlength="100" placeholder="Order, customer, product or SKU" aria-label="Search by order, job, customer, product or SKU">
         </label>
-        <select id="orders-filter" aria-label="Filter orders">
-          <option value="all">All orders</option>
-          <option value="open">Open orders</option>
-          <option value="ordered">New orders</option>
-          <?php foreach ($orderCards as $key => [$label]): ?>
-          <option value="<?= $key ?>" <?= $key === 'pending_proof' ? 'selected' : '' ?>><?= $label ?></option>
+        <div class="ds-shortcuts" role="group" aria-label="Other order filters">
+          <?php foreach (['all'=>'All orders', 'open'=>'Open', 'ordered'=>'New', 'unpaid'=>'Unpaid'] as $key => $label): ?>
+          <button type="button" data-filter="<?= $key ?>" aria-pressed="false"><?= $label ?></button>
           <?php endforeach; ?>
-          <option value="unpaid">Payment unconfirmed</option>
-        </select>
+        </div>
       </div>
+      <div class="ds-tabs" role="tablist" aria-label="Order status">
+        <?php foreach ($orderCards as $key => [$label]): ?>
+          <button type="button" role="tab" id="tab-<?= $key ?>" data-filter="<?= $key ?>"
+                  aria-controls="orders-panel" aria-selected="<?= $key === 'pending_proof' ? 'true' : 'false' ?>"
+                  tabindex="<?= $key === 'pending_proof' ? 0 : -1 ?>"><?= $label ?></button>
+        <?php endforeach; ?>
+      </div>
+      <div id="orders-panel" role="tabpanel" aria-labelledby="tab-pending_proof" tabindex="0">
       <p id="orders-feedback" role="status" hidden></p>
       <div id="orders-list" hidden>
         <div id="orders-rows"></div>
@@ -88,6 +91,7 @@ $orderCards = [
           <button type="button" class="ds-link" id="orders-next">Next</button>
         </div>
       </footer>
+      </div>
     </section>
 
     <aside class="card profile" aria-labelledby="profile-title">

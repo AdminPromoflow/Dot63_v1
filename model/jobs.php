@@ -3,6 +3,7 @@
 require_once __DIR__ . '/../controller/security/uploads.php';
 require_once __DIR__ . '/supplier_promotions.php';
 require_once __DIR__ . '/price_type.php';
+require_once __DIR__ . '/delivery_options.php';
 
 class Jobs
 {
@@ -59,6 +60,11 @@ class Jobs
                 return $pricing;
             }
 
+            $days = DeliveryPrice::normalizeDays($input['delivery_time_days'] ?? null);
+            if ($days !== null && !$this->supportsDeliveryTime($pdo, $pricing, $quantity, $days, $priceId)) {
+                return $this->failure('The selected delivery time is no longer available. Please select another option.', 422);
+            }
+
             $pricePerUnit = (float)$pricing['price_per_unit'];
             $subtotal = round($pricePerUnit * $quantity + $pricing['extras_per_design'], 2);
             if ($subtotal < 0) return $this->failure('The selected options result in a negative total.', 422);
@@ -88,6 +94,15 @@ class Jobs
             $jobId = (int)$pdo->lastInsertId();
             if ($jobId <= 0) {
                 throw new RuntimeException('The job record was not created.');
+            }
+
+            if ($days !== null) {
+                // Keep carts working during a rolling deployment of the nullable column.
+                if ($pdo->query("SHOW COLUMNS FROM jobs WHERE Field = 'delivery_time_days'")->fetchColumn()) {
+                    $pdo->prepare('UPDATE jobs SET delivery_time_days = ? WHERE job_id = ?')->execute([$days, $jobId]);
+                } else {
+                    error_log('Dot63: apply the job delivery time migration to retain delivery selections.');
+                }
             }
 
             if ($artwork !== null && ($artwork['error'] ?? null) !== UPLOAD_ERR_NO_FILE) {
@@ -295,6 +310,10 @@ class Jobs
             $pricing = $this->getJobPricing($pdo, $jobId, $quantity);
             if (empty($pricing['success'])) {
                 return $pricing;
+            }
+            if (isset($job['delivery_time_days']) && (int)$job['quantity'] !== $quantity
+                && !$this->supportsDeliveryTime($pdo, $pricing, $quantity, (int)$job['delivery_time_days'])) {
+                return $this->failure('This quantity changes the delivery options. Please configure the product again.', 422);
             }
 
             $pricePerUnit = (float)$pricing['price_per_unit'];
@@ -593,6 +612,41 @@ class Jobs
         return $pricing;
     }
 
+    // Match commonDelivery in the configurator. A restriction on any selected
+    // variation, base tier or applicable extra tier must allow the chosen day.
+    private function supportsDeliveryTime(PDO $pdo, array $pricing, int $quantity, int $days, ?int $priceId = null): bool
+    {
+        $ids = array_keys($pricing['modes']);
+        $placeholders = implode(',', array_fill(0, count($ids), '?'));
+        $query = $pdo->prepare("SELECT * FROM variations WHERE variation_id IN ($placeholders)");
+        $query->execute($ids);
+        $sources = $query->fetchAll(PDO::FETCH_ASSOC);
+        $query = $pdo->prepare("SELECT * FROM prices WHERE variation_id IN ($placeholders)
+            AND min_quantity <= ? AND (max_quantity IS NULL OR max_quantity <= 0 OR max_quantity >= ?)
+            ORDER BY min_quantity DESC, price_id DESC");
+        $query->execute(array_merge($ids, [$quantity, $quantity]));
+        $seen = [];
+        foreach ($query->fetchAll(PDO::FETCH_ASSOC) as $tier) {
+            $id = (int)$tier['variation_id'];
+            if (isset($seen[$id])) continue;
+            if ($id === $pricing['base_variation_id']) {
+                if ($priceId !== null && (int)$tier['price_id'] !== $priceId) continue;
+            } elseif (!PriceType::isExtra($pricing['modes'][$id])) {
+                continue;
+            }
+            $seen[$id] = true;
+            $sources[] = $tier;
+        }
+        $configured = false;
+        foreach ($sources as $source) {
+            $options = DeliveryOptions::fromRow($source);
+            if (!$options) continue;
+            if (!in_array($days, array_column($options, 'days'), true)) return false;
+            $configured = true;
+        }
+        return $configured && isset($seen[$pricing['base_variation_id']]);
+    }
+
     private function calculateVariationPricing(array $variations, array $baseTier): array
     {
         $baseVariationId = (int)$baseTier['variation_id'];
@@ -631,6 +685,7 @@ class Jobs
         return [
             'success' => true,
             'extras_per_design' => $extrasPerDesign,
+            'base_variation_id' => $baseVariationId,
             'modes' => $modes,
             'price_per_unit' => $pricePerUnit,
             'prices' => $prices,
@@ -767,7 +822,7 @@ class Jobs
     private function getOwnedCartJob(PDO $pdo, int $jobId, string $customerEmail): ?array
     {
         $statement = $pdo->prepare("
-            SELECT job_id, quantity, price_per_unit, subtotal
+            SELECT *
             FROM jobs
             WHERE job_id = :job_id
               AND status = 'cart'

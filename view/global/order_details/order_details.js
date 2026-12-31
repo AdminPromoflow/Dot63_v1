@@ -45,8 +45,10 @@ export function createOrderView({dotBase, pdfBase, artworkUrl, jobControls}) {
         ['Product SKU', job.sku], ['Created', job.created_at],
         ['Unit price', money(job.price_per_unit, order.currency)], ['Subtotal', money(job.subtotal, order.currency)]
       ];
+      if (!jobControls && job.product_id) fields.push(['Product ID', job.product_id]);
+      if (Number(job.discount_percentage) > 0) fields.push(['Job discount', job.discount_percentage + '%']);
       if (job.id_order) fields.push(['Legacy order reference', job.id_order]);
-      data.append(facts(fields), element('h3', 'Selected options'));
+      data.append(facts(fields), element('h3', jobControls ? 'Selected options' : 'Job items'));
       if (!job.options.length) data.append(element('p', 'No options recorded.'));
       for (const option of job.options) {
         const line = element('div', '', 'proof-option');
@@ -60,8 +62,12 @@ export function createOrderView({dotBase, pdfBase, artworkUrl, jobControls}) {
         const info = document.createElement('div');
         info.append(element('strong', [option.type, option.name || 'Option'].filter(Boolean).join(' · ')),
           element('small', ['Variation #' + option.id, option.sku].filter(Boolean).join(' · ')));
-        line.append(info, element('span', 'Qty ' + (option.quantity || '—')),
+        line.append(info, element('span', 'Qty ' + (option.quantity ?? '—')),
           element('span', money(option.price, order.currency)));
+        if (!jobControls && option.price != null && option.price !== '' && Number(option.quantity) > 0) {
+          const total = Math.round(Number(option.price) * 100) * Number(option.quantity) / 100;
+          line.append(element('strong', 'Total ' + money(total, order.currency)));
+        }
         data.append(line);
       }
       if (job.notes || !jobControls) data.append(element('h3', 'Notes'), element('p', job.notes || 'No notes.'));
@@ -81,7 +87,7 @@ export function createOrderView({dotBase, pdfBase, artworkUrl, jobControls}) {
 
   async function previewArtwork(art, url, jobId, signal) {
     const link = element('a', jobControls ? 'Download artwork PDF' : 'Open PDF ↗');
-    link.href = url;
+    link.href = new URL(url, document.baseURI).href;
     if (jobControls) link.download = 'job-' + jobId + '.pdf';
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
@@ -124,19 +130,24 @@ export function createOrderView({dotBase, pdfBase, artworkUrl, jobControls}) {
   function deliveryRow(order) {
     const details = element('details', '', 'proof-delivery');
     const summary = document.createElement('summary');
-    const address = order.shipping || {};
-    const location = [address.town_city, address.postcode, address.country].filter(Boolean).join(', ');
-    summary.append(element('strong', 'Delivery Options'), element('small', location || 'No destination recorded'));
+    const addresses = order.addresses || (order.shipping ? [order.shipping] : []);
+    const location = address => [address.town_city, address.postcode, address.country].filter(Boolean).join(', ');
+    const label = addresses.length > 1 ? addresses.length + ' addresses' : location(addresses[0] || {});
+    summary.append(element('strong', 'Delivery Options'), element('small', label || 'No destination recorded'));
     const info = element('div', '', 'delivery-info');
-    const destination = [
-      [address.first_name, address.last_name].filter(Boolean).join(' '), address.company_name,
-      address.street_address_1, address.street_address_2, location
-    ].filter(Boolean).join('\n');
-    info.append(facts([
-      ['Delivery address', destination || 'Not recorded'],
-      ['Contact', [address.email, address.phone].filter(Boolean).join('\n') || 'Not recorded'],
-      ...('shipping_total' in order ? [['Delivery charged', money(order.shipping_total, order.currency)]] : [])
-    ]), element('h3', 'Current delivery options by job'));
+    (addresses.length ? addresses : [{}]).forEach((address, index) => {
+      const destination = [
+        [address.first_name, address.last_name].filter(Boolean).join(' '), address.company_name,
+        address.street_address_1, address.street_address_2, location(address)
+      ].filter(Boolean).join('\n');
+      const fields = [
+        [addresses.length > 1 ? 'Delivery address ' + (index + 1) : 'Delivery address', destination || 'Not recorded'],
+        ['Contact', [address.email, address.phone].filter(Boolean).join('\n') || 'Not recorded']
+      ];
+      if (!index && 'shipping_total' in order) fields.push(['Order delivery charge', money(order.shipping_total, order.currency)]);
+      info.append(facts(fields));
+    });
+    info.append(element('h3', 'Current delivery options by job'));
     details.append(summary, info);
     details.addEventListener('toggle', async () => {
       if (!details.open || info.querySelector('p, .delivery-job')) return;
@@ -154,7 +165,7 @@ export function createOrderView({dotBase, pdfBase, artworkUrl, jobControls}) {
             const baseIds = catalog.variations.filter(v => v.mode === 'prices').map(v => v.id);
             const tier = item => catalog.prices.find(p => p.variationId === item.id);
             const bases = job.options.filter(item => baseIds.includes(item.id) && tier(item));
-            const base = bases.find(item => Number(item.price) > 0) || bases.at(-1);
+            const base = bases.find(item => Number(item.price) > 0) || bases[bases.length - 1];
             const result = commonDelivery(catalog, job.options.map(item => item.id), base && tier(base).id,
               job.quantity, Math.round(Number(job.subtotal) * 100));
             text = result.configured ? 'No common delivery time' : 'No delivery times configured';

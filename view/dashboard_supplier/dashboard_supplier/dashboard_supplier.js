@@ -6,7 +6,8 @@ class ClassDashboardSupplier {
     this.url = "../../controller/order/supplier.php";
     this.cards = [...document.querySelectorAll(".ds-grid [data-filter]")];
     this.search = document.getElementById("orders-search");
-    this.filter = document.getElementById("orders-filter");
+    this.tabs = [...document.querySelectorAll(".ds-tabs [role=tab]")];
+    this.shortcuts = [...document.querySelectorAll(".ds-shortcuts [data-filter]")];
     this.panel = document.getElementById("orders-panel");
     this.list = document.getElementById("orders-list");
     this.rows = document.getElementById("orders-rows");
@@ -36,16 +37,17 @@ class ClassDashboardSupplier {
       clearTimeout(this.timer);
       this.timer = setTimeout(() => this.loadOrders(1), 250);
     });
-    this.filter.addEventListener("change", () => this.filterOrders(this.filter.value, false));
-    this.cards.forEach((card, index) => {
-      card.addEventListener("click", () => this.filterOrders(card.dataset.filter));
-      card.addEventListener("keydown", event => {
-        const last = this.cards.length - 1;
+    [...this.cards, ...this.tabs, ...this.shortcuts].forEach(button => {
+      button.addEventListener("click", () => this.filterOrders(button.dataset.filter));
+    });
+    this.tabs.forEach((tab, index) => {
+      tab.addEventListener("keydown", event => {
+        const last = this.tabs.length - 1;
         const target = {ArrowLeft: index ? index - 1 : last, ArrowRight: index === last ? 0 : index + 1, Home: 0, End: last}[event.key];
         if (target === undefined) return;
         event.preventDefault();
-        this.cards[target].focus();
-        this.cards[target].click();
+        this.tabs[target].focus();
+        this.tabs[target].click();
       });
     });
     document.getElementById("orders-refresh").addEventListener("click", () => this.loadOrders());
@@ -68,16 +70,16 @@ class ClassDashboardSupplier {
     });
     const readFilter = () => {
       const key = location.hash.slice(1);
-      this.filter.value = [...this.filter.options].some(option => option.value === key) ? key : "pending_proof";
+      this.filter = [...this.tabs, ...this.shortcuts].some(button => button.dataset.filter === key) ? key : "pending_proof";
       this.loadOrders(1);
     };
     window.addEventListener("hashchange", readFilter);
     readFilter();
   }
 
-  filterOrders(filter, clearSearch = true) {
-    this.filter.value = filter;
-    if (clearSearch) this.search.value = "";
+  filterOrders(filter) {
+    this.filter = filter;
+    this.search.value = "";
     history.replaceState(null, "", "#" + filter);
     this.loadOrders(1);
   }
@@ -94,16 +96,19 @@ class ClassDashboardSupplier {
     this.listRequest?.abort();
     this.listRequest = new AbortController();
     const { signal } = this.listRequest;
-    const data = { action: "list", filter: this.filter.value, search: this.search.value.trim(), page };
+    const data = { action: "list", filter: this.filter, search: this.search.value.trim(), page };
     this.feedback.textContent = feedback;
     this.feedback.hidden = !feedback;
     this.list.setAttribute("aria-busy", "true");
-    const active = this.cards.find(card => card.dataset.filter === data.filter);
+    const active = this.tabs.find(tab => tab.dataset.filter === data.filter);
     this.panel.setAttribute("aria-labelledby", active?.id || "supplier-orders-title");
     this.panel.setAttribute("role", active ? "tabpanel" : "region");
-    this.cards.forEach(card => {
-      card.setAttribute("aria-selected", String(card === active));
-      card.tabIndex = card === (active || this.cards[0]) ? 0 : -1;
+    [...this.cards, ...this.shortcuts].forEach(button => {
+      button.setAttribute("aria-pressed", String(button.dataset.filter === data.filter));
+    });
+    this.tabs.forEach(tab => {
+      tab.setAttribute("aria-selected", String(tab === active));
+      tab.tabIndex = tab === (active || this.tabs[0]) ? 0 : -1;
     });
     try {
       const result = await this.makeRequest(this.url, data, { requireSuccess: true, signal });
@@ -118,7 +123,7 @@ class ClassDashboardSupplier {
         if (data.search || (result.counts.all && !active)) {
           this.showEmpty("No matching orders", "Try another search or status.", "clear");
         } else if (result.counts.all && active) {
-          this.showEmpty("No orders in " + active.querySelector(".ds-stat-label").textContent, "Orders will appear here when their status changes.");
+          this.showEmpty("No orders in " + active.textContent, "Orders will appear here when their status changes.");
         } else {
           this.showEmpty("No orders yet", "Orders for your products will appear here as customers check out.");
         }
@@ -256,21 +261,29 @@ class ClassDashboardSupplier {
 
   jobControls(job) {
     if (!this.stages.has(job.status)) return this.badge(job.status);
-    const label = this.element("label", "Production status", "ds-job-controls");
-    const select = this.element("select");
-    select.setAttribute("aria-label", "Status for job #" + job.job_id);
-    select.dataset.job = job.job_id;
-    select.dataset.from = job.status;
-    this.stages.forEach((text, value) => select.add(new Option(text, value)));
-    select.value = job.status;
-    label.append(select);
-    return label;
+    const group = this.element("fieldset", "", "ds-job-controls");
+    group.append(this.element("legend", "Production status"));
+    const buttons = this.element("div", "", "ds-status-options");
+    this.stages.forEach((text, value) => {
+      const label = this.element("label");
+      const input = this.element("input");
+      input.type = "radio";
+      input.name = "status-" + job.job_id;
+      input.value = value;
+      input.dataset.job = job.job_id;
+      input.dataset.from = job.status;
+      input.checked = value === job.status;
+      label.append(input, this.element("span", text));
+      buttons.append(label);
+    });
+    group.append(buttons);
+    return group;
   }
 
   changes() {
-    return Array.from(this.detail.querySelectorAll("select[data-job]"))
-      .filter(select => select.value !== select.dataset.from)
-      .map(select => ({ job_id: Number(select.dataset.job), from: select.dataset.from, status: select.value }));
+    return Array.from(this.detail.querySelectorAll("input[data-job]:checked"))
+      .filter(input => input.value !== input.dataset.from)
+      .map(input => ({ job_id: Number(input.dataset.job), from: input.dataset.from, status: input.value }));
   }
 
   async saveOrder() {
@@ -279,7 +292,7 @@ class ClassDashboardSupplier {
     const orderId = this.orderId;
     this.saving = true;
     this.message.textContent = "Saving…";
-    const controls = this.form.querySelectorAll("button, select");
+    const controls = this.form.querySelectorAll("button, input");
     controls.forEach(control => { control.disabled = true; });
     try {
       const data = { action: "update", order_id: orderId, changes };

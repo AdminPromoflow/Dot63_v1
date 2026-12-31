@@ -294,6 +294,7 @@ class CustomerPreviewApp {
       quantity,
       price_id: priceId,
       variation_ids: variationIds,
+      delivery_time_days: this.store.selectedDelivery,
       intent: buyNow ? "buy_now" : "add_to_cart",
       artwork_pdf: this.artworkUpload.getFile()
     };
@@ -304,6 +305,9 @@ class CustomerPreviewApp {
       const request = new FormData();
       request.append("action", "add_to_cart");
       for (const key of ["sku", "quantity", "price_id", "intent"]) request.append(key, purchasePayload[key]);
+      if (/^\d+$/.test(String(purchasePayload.delivery_time_days))) {
+        request.append("delivery_time_days", purchasePayload.delivery_time_days);
+      }
       purchasePayload.variation_ids.forEach(id => request.append("variation_ids[]", id));
       if (purchasePayload.artwork_pdf) {
         request.append("artwork_pdf", purchasePayload.artwork_pdf);

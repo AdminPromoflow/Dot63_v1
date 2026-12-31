@@ -166,6 +166,7 @@ CREATE TABLE `jobs`
 	`discount_percentage` DECIMAL(5,2) NOT NULL DEFAULT 0.00,
 	`subtotal` FLOAT(10,2) NULL,
 	`pdf_artwork_link` TEXT NULL,
+	`delivery_time_days` SMALLINT UNSIGNED NULL DEFAULT NULL,
 	`id_order` INT NULL,
 	`order_id` INT NULL,
 	CONSTRAINT `PK_jobs` PRIMARY KEY (`job_id` ASC)
