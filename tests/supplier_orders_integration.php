@@ -19,7 +19,7 @@ function checkOrder(bool $ok, string $message): void {
 
 $admin->exec("CREATE DATABASE `$name` CHARACTER SET utf8mb4");
 try {
-    foreach (['suppliers', 'customers', 'orders', 'jobs', 'job_details', 'variations', 'products', 'stripe_webhook_events'] as $table) {
+    foreach (['suppliers', 'customers', 'orders', 'jobs', 'job_details', 'variations', 'prices', 'products', 'stripe_webhook_events'] as $table) {
         $admin->exec("CREATE TABLE `$name`.`$table` LIKE dot63.`$table`");
     }
     foreach (['HOST' => '127.0.0.1', 'NAME' => $name, 'USER' => 'root', 'PASSWORD' => '', 'PORT' => 3306] as $key => $value) {
@@ -117,7 +117,8 @@ try {
     $payments = new CheckoutPayments($database);
     $payments->processWebhookEvent('evt_paid', 'payment_intent.succeeded', $intent);
     $first = $call($list + ['supplier_id' => 2]);
-    checkOrder($first['counts'] === ['all' => 12, 'open' => 9, 'pending_proof' => 2, 'in_production' => 2], 'Wrong totals');
+    checkOrder($first['counts'] === ['all' => 12, 'open' => 9, 'pending_proof' => 5, 'in_production' => 2,
+        'shipped' => 2, 'delivered' => 2, 'returns' => 0], 'Wrong totals');
     checkOrder(array_map('intval', array_column($first['orders'], 'order_id')) === range(12, 3), 'Wrong order or duplicates');
     checkOrder(count($call($list + ['page' => 2])['orders']) === 2, 'Older orders missing');
     $exact = $call($list + ['search' => '#1']);
@@ -144,6 +145,12 @@ try {
     checkOrder($updated['payment_status'] === 'paid' && array_column($updated['jobs'], 'status') === ['in_production', 'pending_proof'], 'Lost progress after webhook');
     checkOrder($call($detail, 200, 'ellis')['order']['jobs'][0]['status'] === 'ordered', 'Foreign job changed');
     checkOrder($call($list + ['filter' => 'in_production', 'search' => 'BAND-02'])['total'] === 1, 'Lost multi-job order');
+    $db->exec("UPDATE jobs SET status='returned' WHERE job_id=4");
+    $returns = $call($list + ['filter' => 'returns']);
+    checkOrder($returns['total'] === 1 && $returns['counts']['returns'] === 1 && (int)$returns['orders'][0]['order_id'] === 4, 'Return filter');
+    checkOrder($call($list + ['filter' => 'returns'], 200, 'ellis')['total'] === 0, 'Foreign return leaked');
+    checkOrder(!isset($pending['jobs'][0]['delivery']), 'Unpaid delivery data');
+    checkOrder(array_column($paid['jobs'][0]['delivery']['variations'], 'id') === [1,2], 'Wrong delivery variations');
     echo "PASS $checks supplier order checks.\n";
 
     if (in_array('--browser', $argv, true)) {
