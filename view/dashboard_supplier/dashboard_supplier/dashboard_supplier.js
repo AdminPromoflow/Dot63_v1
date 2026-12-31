@@ -1,11 +1,14 @@
+import { createOrderView } from "../../global/order_details/order_details.js";
+
 class ClassDashboardSupplier {
   constructor() {
     document.getElementById("button_new_product")?.addEventListener("click", () => this.createNewProduct());
     this.url = "../../controller/order/supplier.php";
-    this.cards = document.querySelectorAll(".ds-grid [data-filter]");
+    this.cards = [...document.querySelectorAll(".ds-grid [data-filter]")];
     this.search = document.getElementById("orders-search");
     this.filter = document.getElementById("orders-filter");
-    this.table = document.querySelector(".ds-orders-table");
+    this.panel = document.getElementById("orders-panel");
+    this.list = document.getElementById("orders-list");
     this.rows = document.getElementById("orders-rows");
     this.empty = document.getElementById("orders-empty");
     this.retry = document.getElementById("orders-retry");
@@ -13,7 +16,12 @@ class ClassDashboardSupplier {
     this.pagination = document.querySelector(".ds-pagination");
     this.previous = document.getElementById("orders-previous");
     this.next = document.getElementById("orders-next");
-    this.dialog = document.getElementById("order-dialog");
+    this.view = createOrderView({
+      dotBase: "../..",
+      pdfBase: document.querySelector(".dashboard_supplier").dataset.pdfBase,
+      artworkUrl: (order, job) => job.artwork ? "../../" + job.artwork : null,
+      jobControls: job => this.jobControls(job)
+    });
     this.form = document.getElementById("order-form");
     this.detail = document.getElementById("order-detail");
     this.message = document.getElementById("order-message");
@@ -28,34 +36,49 @@ class ClassDashboardSupplier {
       clearTimeout(this.timer);
       this.timer = setTimeout(() => this.loadOrders(1), 250);
     });
-    this.filter.addEventListener("change", () => this.loadOrders(1));
-    this.cards.forEach(card => card.addEventListener("click", () => this.filterOrders(card.dataset.filter)));
+    this.filter.addEventListener("change", () => this.filterOrders(this.filter.value, false));
+    this.cards.forEach((card, index) => {
+      card.addEventListener("click", () => this.filterOrders(card.dataset.filter));
+      card.addEventListener("keydown", event => {
+        const last = this.cards.length - 1;
+        const target = {ArrowLeft: index ? index - 1 : last, ArrowRight: index === last ? 0 : index + 1, Home: 0, End: last}[event.key];
+        if (target === undefined) return;
+        event.preventDefault();
+        this.cards[target].focus();
+        this.cards[target].click();
+      });
+    });
     document.getElementById("orders-refresh").addEventListener("click", () => this.loadOrders());
     this.retry.addEventListener("click", () => this.retry.dataset.action === "clear" ? this.filterOrders("all") : this.loadOrders());
     this.previous.addEventListener("click", () => this.changePage(-1));
     this.next.addEventListener("click", () => this.changePage(1));
-    this.rows.addEventListener("click", event => {
-      const button = event.target.closest("[data-order]");
-      if (button) this.openOrder(Number(button.dataset.order));
+    this.rows.addEventListener("keydown", event => {
+      if (event.key === "Escape" && !this.saving) {
+        const order = event.target.closest(".proof-order");
+        if (order) {
+          order.open = false;
+          order.querySelector("summary").focus();
+        }
+      }
     });
     this.form.addEventListener("change", () => { this.save.disabled = !this.changes().length; });
     this.form.addEventListener("submit", event => {
       event.preventDefault();
       this.saveOrder();
     });
-    this.form.querySelectorAll("[data-close]").forEach(button => {
-      button.addEventListener("click", () => this.dialog.close());
-    });
-    this.dialog.addEventListener("cancel", event => {
-      if (this.saving) event.preventDefault();
-    });
-    this.dialog.addEventListener("close", () => this.detailRequest?.abort());
-    this.loadOrders();
+    const readFilter = () => {
+      const key = location.hash.slice(1);
+      this.filter.value = [...this.filter.options].some(option => option.value === key) ? key : "pending_proof";
+      this.loadOrders(1);
+    };
+    window.addEventListener("hashchange", readFilter);
+    readFilter();
   }
 
-  filterOrders(filter) {
+  filterOrders(filter, clearSearch = true) {
     this.filter.value = filter;
-    this.search.value = "";
+    if (clearSearch) this.search.value = "";
+    history.replaceState(null, "", "#" + filter);
     this.loadOrders(1);
   }
 
@@ -66,15 +89,21 @@ class ClassDashboardSupplier {
 
   async loadOrders(page = this.page, feedback = "") {
     clearTimeout(this.timer);
+    this.detailRequest?.abort();
+    this.form.hidden = true;
     this.listRequest?.abort();
     this.listRequest = new AbortController();
     const { signal } = this.listRequest;
     const data = { action: "list", filter: this.filter.value, search: this.search.value.trim(), page };
     this.feedback.textContent = feedback;
     this.feedback.hidden = !feedback;
-    this.table.setAttribute("aria-busy", "true");
+    this.list.setAttribute("aria-busy", "true");
+    const active = this.cards.find(card => card.dataset.filter === data.filter);
+    this.panel.setAttribute("aria-labelledby", active?.id || "supplier-orders-title");
+    this.panel.setAttribute("role", active ? "tabpanel" : "region");
     this.cards.forEach(card => {
-      card.setAttribute("aria-pressed", String(card.dataset.filter === data.filter && !data.search));
+      card.setAttribute("aria-selected", String(card === active));
+      card.tabIndex = card === (active || this.cards[0]) ? 0 : -1;
     });
     try {
       const result = await this.makeRequest(this.url, data, { requireSuccess: true, signal });
@@ -86,15 +115,17 @@ class ClassDashboardSupplier {
       this.page = result.page;
       this.rows.replaceChildren(...result.orders.map(order => this.orderRow(order)));
       if (!result.total) {
-        if (data.search || data.filter !== "all") {
+        if (data.search || (result.counts.all && !active)) {
           this.showEmpty("No matching orders", "Try another search or status.", "clear");
+        } else if (result.counts.all && active) {
+          this.showEmpty("No orders in " + active.querySelector(".ds-stat-label").textContent, "Orders will appear here when their status changes.");
         } else {
           this.showEmpty("No orders yet", "Orders for your products will appear here as customers check out.");
         }
         return;
       }
       this.empty.hidden = true;
-      this.table.hidden = false;
+      this.list.hidden = false;
       this.pagination.hidden = false;
       document.getElementById("orders-count").textContent = `${result.total} order${result.total === 1 ? "" : "s"}`;
       document.getElementById("orders-pages").hidden = result.pages === 1;
@@ -106,12 +137,12 @@ class ClassDashboardSupplier {
       this.cards.forEach(card => { card.querySelector(".stat-num").textContent = "—"; });
       this.showEmpty("Could not load orders", error.message, "retry");
     } finally {
-      if (!signal.aborted) this.table.removeAttribute("aria-busy");
+      if (!signal.aborted) this.list.removeAttribute("aria-busy");
     }
   }
 
   showEmpty(title, description, action = "") {
-    this.pagination.hidden = this.table.hidden = true;
+    this.pagination.hidden = this.list.hidden = true;
     this.empty.hidden = false;
     this.empty.querySelector("h3").textContent = title;
     this.empty.querySelector("p").textContent = description;
@@ -160,120 +191,80 @@ class ClassDashboardSupplier {
   }
 
   orderRow(order) {
-    const row = this.element("tr");
-    const ref = this.element("td", "#" + order.order_id);
+    const row = this.element("details", "", "proof-order");
+    row.name = "supplier-orders";
+    const heading = this.element("summary");
+    heading.dataset.order = order.order_id;
+    const ref = this.element("span", "Order #" + order.order_id, "ds-order-ref");
     ref.append(this.element("small", this.date(order.created_at)));
-    const product = this.element("td", order.product || "Unnamed product");
-    if (order.job_count > 1) product.append(this.element("small", `+${order.job_count - 1} more`));
-    const paid = order.payment_status === "paid";
-    const status = this.element("td");
-    const stages = paid ? (order.stages || "").split(",") : [order.payment_status];
+    const customer = this.element("span", order.customer || "—", "ds-order-customer");
+    customer.append(this.element("small", order.product || "Unnamed product"));
+    const status = this.element("span", "", "ds-order-status");
+    const stages = order.payment_status === "paid" ? (order.stages || "").split(",") : [order.payment_status];
     stages.forEach(stage => status.append(this.badge(stage)));
-    const action = this.element("td");
-    const button = this.element("button", paid ? "Manage" : "View", "ds-manage");
-    button.type = "button";
-    button.dataset.order = order.order_id;
-    button.setAttribute("aria-label", `${button.textContent} order #${order.order_id}`);
-    action.append(button);
-    row.append(ref, this.element("td", order.customer || "—"), product, status,
-      this.element("td", this.money(order.subtotal, order.currency)), action);
+    const amount = this.element("strong", this.money(order.subtotal, order.currency), "ds-order-total");
+    amount.append(this.element("small", order.job_count + (Number(order.job_count) === 1 ? " job" : " jobs")));
+    heading.append(ref, customer, status, amount);
+    row.append(heading);
+    row.addEventListener("toggle", () => {
+      if (row.open) this.openOrder(Number(order.order_id), row);
+    });
     return row;
   }
 
-  async openOrder(orderId) {
+  async openOrder(orderId, row) {
+    this.detailRequest?.abort();
     this.detailRequest = new AbortController();
-    const { signal } = this.detailRequest;
+    const {signal} = this.detailRequest;
     this.orderId = orderId;
-    document.getElementById("order-title").textContent = `Order #${orderId}`;
     this.save.disabled = this.save.hidden = true;
     this.message.textContent = "";
-    this.detail.textContent = "Loading order…";
-    this.dialog.showModal();
+    this.detail.textContent = "Loading jobs…";
+    row.append(this.form);
+    this.form.hidden = false;
     try {
-      const data = { action: "detail", order_id: orderId };
-      const { order } = await this.makeRequest(this.url, data, { requireSuccess: true, signal });
+      const data = {action: "detail", order_id: orderId};
+      const {order} = await this.makeRequest(this.url, data, {requireSuccess: true, signal});
       if (signal.aborted) return;
-      this.drawOrder(order);
-      this.detail.scrollTop = 0;
+      this.drawOrder(order, signal);
     } catch (error) {
       if (!signal.aborted) this.detail.textContent = error.message;
     }
   }
 
-  drawOrder(order) {
+  drawOrder(order, signal) {
     const paid = order.payment_status === "paid";
-    const summary = this.element("div", "", "ds-detail-summary");
-    summary.append(this.badge(order.payment_status), this.element("span", this.date(order.created_at)),
-      this.element("strong", `Your subtotal ${this.money(order.subtotal, order.currency)}`));
-    this.detail.replaceChildren(summary);
-    if (paid) {
-      const customer = this.element("div", "", "ds-address");
-      customer.append(this.element("strong", "Customer"),
-        this.element("p", [order.customer, order.customer_email].filter(Boolean).join("\n") || "Not recorded"));
-      const address = order.shipping || {};
-      const delivery = [
-        [address.first_name, address.last_name].filter(Boolean).join(" "), address.company_name,
-        address.street_address_1, address.street_address_2,
-        [address.town_city, address.postcode].filter(Boolean).join(" "), address.country,
-        address.phone, address.email !== order.customer_email ? address.email : ""
-      ];
-      const shipping = this.element("div", "", "ds-address");
-      shipping.append(this.element("strong", "Delivery"), this.element("p", delivery.filter(Boolean).join("\n") || "Not recorded"));
-      const contacts = this.element("div", "", "ds-contacts");
-      contacts.append(customer, shipping);
-      this.detail.append(contacts);
-      const email = this.element("button", "Email manufacturer", "ds-manage");
-      email.type = "button";
-      email.id = "email-manufacturer";
-      email.dataset.dispatchOrder = order.order_id;
-      this.detail.append(email);
-    } else {
+    const jobs = this.element("div", "", "proof-content");
+    jobs.append(...order.jobs.map(job => this.view.proofJob(order, job, signal)));
+    this.detail.replaceChildren(jobs);
+    if (!paid) {
       this.detail.append(this.element("p", "Payment has not been confirmed. Production changes, artwork and delivery details are unavailable.", "ds-notice"));
+      return;
     }
-    order.jobs.forEach(job => this.detail.append(this.jobCard(job, order.currency, paid)));
-    this.detail.append(this.element("p", "Subtotals include only your products, before order discounts and shipping.", "ds-caption"));
-    this.save.hidden = !this.detail.querySelector("select");
+    jobs.append(this.view.deliveryRow(order));
+    const actions = this.element("div", "", "ds-contact");
+    const customer = this.element("span", order.customer || "Customer");
+    customer.append(this.element("small", order.customer_email || ""));
+    const email = this.element("button", "Email manufacturer", "ds-manage");
+    email.type = "button";
+    email.id = "email-manufacturer";
+    email.dataset.dispatchOrder = order.order_id;
+    actions.append(customer, email);
+    this.detail.append(actions);
+    this.save.hidden = !order.jobs.some(job => this.stages.has(job.status));
   }
 
-  jobCard(job, currency, paid) {
-    const card = this.element("article", "", "ds-job");
-    const heading = this.element("div", "", "ds-job-heading");
-    const product = this.element("div");
-    product.append(this.element("small", [`Job #${job.job_id}`, job.sku].filter(Boolean).join(" · ")),
-      this.element("h3", job.product || "Unnamed product"));
-    heading.append(product, this.element("strong", this.money(job.subtotal, currency)));
-    card.append(heading, this.element("p", `${job.quantity} units × ${this.money(job.price_per_unit, currency)} per unit`));
-    const options = this.element("ul");
-    for (const option of job.options) {
-      const item = this.element("li", [option.name, option.sku].filter(Boolean).join(" · ") || "Option");
-      item.append(this.element("span", `${option.quantity || "—"} × ${this.money(option.price, currency)}`));
-      options.append(item);
-    }
-    card.append(options);
-    if (paid) {
-      const controls = this.element("div", "", "ds-job-controls");
-      if (job.artwork) {
-        const link = this.element("a", "Download artwork PDF", "ds-link");
-        link.href = "../../" + job.artwork;
-        link.download = `order-${this.orderId}-job-${job.job_id}.pdf`;
-        controls.append(link);
-      } else {
-        controls.append(this.element("small", "No artwork supplied"));
-      }
-      if (this.stages.has(job.status)) {
-        const select = this.element("select");
-        select.setAttribute("aria-label", `Status for job #${job.job_id}`);
-        select.dataset.job = job.job_id;
-        select.dataset.from = job.status;
-        this.stages.forEach((text, value) => select.add(new Option(text, value)));
-        select.value = job.status;
-        controls.append(select);
-      } else {
-        controls.append(this.badge(job.status));
-      }
-      card.append(controls);
-    }
-    return card;
+  jobControls(job) {
+    if (!this.stages.has(job.status)) return this.badge(job.status);
+    const label = this.element("label", "Production status", "ds-job-controls");
+    const select = this.element("select");
+    select.setAttribute("aria-label", "Status for job #" + job.job_id);
+    select.dataset.job = job.job_id;
+    select.dataset.from = job.status;
+    this.stages.forEach((text, value) => select.add(new Option(text, value)));
+    select.value = job.status;
+    label.append(select);
+    return label;
   }
 
   changes() {
@@ -285,20 +276,21 @@ class ClassDashboardSupplier {
   async saveOrder() {
     const changes = this.changes();
     if (this.saving || !changes.length) return;
+    const orderId = this.orderId;
     this.saving = true;
     this.message.textContent = "Saving…";
     const controls = this.form.querySelectorAll("button, select");
     controls.forEach(control => { control.disabled = true; });
     try {
-      const data = { action: "update", order_id: this.orderId, changes };
+      const data = { action: "update", order_id: orderId, changes };
       await this.makeRequest(this.url, data, { requireSuccess: true });
-      this.dialog.close();
-      this.loadOrders(this.page, `Order #${this.orderId} updated.`);
+      this.loadOrders(this.page, `Order #${orderId} updated.`);
     } catch (error) {
-      this.message.textContent = error.message;
+      if (orderId === this.orderId) this.message.textContent = error.message;
     } finally {
       this.saving = false;
       controls.forEach(control => { control.disabled = false; });
+      this.save.disabled = !this.changes().length;
     }
   }
 

@@ -17,7 +17,8 @@ try {
     }
     if ($action === 'update') Dot63Security::csrf($input);
     session_write_close();
-    $orders = new SupplierOrders((new Database())->getConnection(), $email);
+    $db = (new Database())->getConnection();
+    $orders = new SupplierOrders($db, $email);
     if ($action === 'list') {
         $search = $input['search'] ?? '';
         $filter = $input['filter'] ?? 'all';
@@ -34,7 +35,12 @@ try {
             $orders->update($id, $input['changes']);
             $result = [];
         } else {
-            $result = ['order' => $orders->detail($id)];
+            $order = $orders->detail($id);
+            if ($order['payment_status'] === 'paid') {
+                require_once __DIR__ . '/../../model/delivery_options.php';
+                $order['jobs'] = DeliveryOptions::forJobs($db, $order['jobs']);
+            }
+            $result = ['order' => $order];
         }
     }
     echo json_encode(['success' => true] + $result, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);

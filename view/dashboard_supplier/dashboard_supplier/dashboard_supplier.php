@@ -1,16 +1,19 @@
 <?php
 $cssTime = filemtime(__DIR__ . '/dashboard_supplier.css');
 $jsTime = filemtime(__DIR__ . '/dashboard_supplier.js');
+$promoflowBase = rtrim(getenv('PROMOFLOW_BASE_URL') ?: (strpos(__DIR__, '/Applications/XAMPP/') === 0 ? '/Promoflow_v1' : ''), '/');
 $orderCards = [
-  'all' => ['All orders', 'M5 5h14v16H5z M9 3h6v4H9z M9 12h6 M9 16h4'],
-  'open' => ['Open orders', 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M12 7v5l3 2'],
-  'pending_proof' => ['Pending proofs', 'M13 4H4v16h16v-9 M10 14l1-4 8-8 3 3-8 8z M17 4l3 3'],
-  'in_production' => ['In production', 'M3 21V4h4l1 9 6-4v4l7-4v12z M7 17h1 M12 17h1 M17 17h1'],
+  'pending_proof' => ['Pending Proof', 'M13 4H4v16h16v-9 M10 14l1-4 8-8 3 3-8 8z M17 4l3 3'],
+  'in_production' => ['In Production', 'M3 21V4h4l1 9 6-4v4l7-4v12z M7 17h1 M12 17h1 M17 17h1'],
+  'shipped' => ['Shipped', 'M3 17H2V5h13v12H8m7-9h4l3 5v4h-2m-5 0h1M8 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0Zm12 0a2 2 0 1 1-4 0 2 2 0 1 1 4 0Z'],
+  'delivered' => ['Delivered', 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M8 12l3 3 5-6'],
+  'returns' => ['Returns', 'M9 5 3 11l6 6M3 11h12a6 6 0 0 1 6 6v2'],
 ];
 ?>
+<link rel="stylesheet" href="../global/order_details/order_details.css?v=<?= filemtime(__DIR__ . '/../../global/order_details/order_details.css') ?>">
 <link rel="stylesheet" href="./dashboard_supplier/dashboard_supplier.css?v=<?= $cssTime ?>">
 
-<main class="dashboard_supplier" aria-labelledby="dashboard_supplier-title">
+<main class="dashboard_supplier" data-pdf-base="<?= htmlspecialchars($promoflowBase, ENT_QUOTES, 'UTF-8') ?>/view/global/vendor/pdfjs/" aria-labelledby="dashboard_supplier-title">
   <header class="ds-header">
     <div class="ds-heading">
       <p class="ds-eyebrow">Supplier workspace</p>
@@ -23,11 +26,13 @@ $orderCards = [
     </div>
   </header>
 
-  <section class="ds-grid" aria-label="Filter by order status">
+  <section class="ds-grid" role="tablist" aria-label="Order status">
     <?php foreach ($orderCards as $key => [$label, $icon]): ?>
-      <button type="button" class="card stat" data-filter="<?= $key ?>" aria-pressed="<?= $key === 'all' ? 'true' : 'false' ?>">
+      <button type="button" class="card stat" role="tab" id="tab-<?= $key ?>" data-filter="<?= $key ?>"
+              aria-controls="orders-panel" aria-selected="<?= $key === 'pending_proof' ? 'true' : 'false' ?>"
+              tabindex="<?= $key === 'pending_proof' ? 0 : -1 ?>">
         <span class="ds-stat-label"><?= $label ?></span>
-        <span class="stat-num">—</span>
+        <span class="stat-num" aria-hidden="true">—</span>
         <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
           <path d="<?= $icon ?>"/>
         </svg>
@@ -36,7 +41,7 @@ $orderCards = [
   </section>
 
   <section class="ds-columns ds-orders-layout" aria-label="Customer orders workspace">
-    <section class="card ds-orders" aria-labelledby="supplier-orders-title">
+    <section class="card ds-orders" role="tabpanel" id="orders-panel" aria-labelledby="tab-pending_proof">
       <header class="ds-orders-header">
         <h2 id="supplier-orders-title">Customer orders</h2>
         <button id="orders-refresh" class="ds-link" type="button">
@@ -57,28 +62,16 @@ $orderCards = [
           <option value="all">All orders</option>
           <option value="open">Open orders</option>
           <option value="ordered">New orders</option>
-          <option value="pending_proof">Pending proofs</option>
-          <option value="in_production">In production</option>
-          <option value="shipped">Shipped</option>
-          <option value="delivered">Delivered</option>
+          <?php foreach ($orderCards as $key => [$label]): ?>
+          <option value="<?= $key ?>" <?= $key === 'pending_proof' ? 'selected' : '' ?>><?= $label ?></option>
+          <?php endforeach; ?>
           <option value="unpaid">Payment unconfirmed</option>
         </select>
       </div>
       <p id="orders-feedback" role="status" hidden></p>
-      <table class="ds-orders-table" hidden>
-        <caption class="sr-only">Your orders, newest first. Subtotals cover only your products before order discounts and shipping.</caption>
-        <thead>
-          <tr>
-            <th scope="col">Order</th>
-            <th scope="col">Customer</th>
-            <th scope="col">Product</th>
-            <th scope="col">Status</th>
-            <th scope="col">Subtotal</th>
-            <th scope="col"><span class="sr-only">Actions</span></th>
-          </tr>
-        </thead>
-        <tbody id="orders-rows"></tbody>
-      </table>
+      <div id="orders-list" hidden>
+        <div id="orders-rows"></div>
+      </div>
       <div class="ds-orders-empty" id="orders-empty" role="status">
         <svg aria-hidden="true" viewBox="0 0 48 48" fill="none" width="52" height="52">
           <path d="M15 9h-4v32h26V9h-4M18 7h12v7H18zM17 23h14M17 30h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
@@ -121,21 +114,14 @@ $orderCards = [
     </aside>
   </section>
 
-  <dialog id="order-dialog" aria-labelledby="order-title">
-    <form id="order-form">
-      <header class="ds-dialog-head">
-        <h2 id="order-title">Order details</h2>
-        <button type="button" class="ds-link" data-close aria-label="Close order" autofocus>×</button>
-      </header>
-      <div id="order-detail"></div>
-      <footer class="ds-dialog-footer">
-        <p id="order-message" role="status"></p>
-        <button type="button" class="btn" data-close>Close</button>
-        <button type="submit" id="order-save" class="btn" disabled>Save changes</button>
-      </footer>
-    </form>
-  </dialog>
+  <form id="order-form" hidden>
+    <div id="order-detail"></div>
+    <footer class="ds-order-actions">
+      <p id="order-message" role="status"></p>
+      <button type="submit" id="order-save" class="btn" disabled>Save changes</button>
+    </footer>
+  </form>
 </main>
 
 <?php require __DIR__ . '/../../manufacturer_orders/dialog.php'; ?>
-<script src="./dashboard_supplier/dashboard_supplier.js?v=<?= $jsTime ?>"></script>
+<script type="module" src="./dashboard_supplier/dashboard_supplier.js?v=<?= $jsTime ?>"></script>

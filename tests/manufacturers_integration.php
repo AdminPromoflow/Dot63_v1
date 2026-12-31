@@ -38,7 +38,7 @@ $fixture = false;
 $admin->exec("CREATE DATABASE $name CHARACTER SET utf8mb4");
 try {
     $admin->exec("USE $name");
-    foreach (['suppliers','products','orders','jobs','job_details','customers','variations'] as $table) {
+    foreach (['suppliers','products','orders','jobs','job_details','customers','variations','type_variations','prices'] as $table) {
         $admin->exec("CREATE TABLE $table LIKE dot63.$table");
     }
     $migration = file_get_contents($root.'/controller/config/migrations/20261230_manufacturers.sql');
@@ -57,6 +57,10 @@ try {
         VALUES (?, ?,NOW(),1,'GBP',?)");
     $q->execute([12,'paid',$address]);
     $q->execute([11,'payment_pending',$address]);
+    $admin->exec("UPDATE orders SET shipping_total = 0 WHERE order_id=12;
+        UPDATE variations SET delivery_time_days=5, delivery_price=2, delivery_price_type='amount' WHERE variation_id=1;
+        INSERT INTO prices (variation_id,min_quantity,max_quantity,price,delivery_time_days,delivery_price,delivery_price_type)
+        VALUES (1,25,99,432.10,5,3,'amount')");
     $admin->exec("INSERT INTO jobs (job_id,order_id,status,quantity,price_per_unit,subtotal,pdf_artwork_link) VALUES
         ($j,12,'ordered',50,432.10,21605,'controller/uploads/job-artworks/$j/design.pdf'),
         (2,12,'ordered',30,80,2400,NULL),(3,12,'ordered',20,1,20,NULL),(4,11,'cart',10,5,50,NULL);
@@ -64,7 +68,21 @@ try {
         ($j,1,'Navy 15 mm',50,432.10),(2,2,NULL,30,80),(3,3,NULL,20,1),(4,1,NULL,10,5)");
     checkFactory(!file_exists($upload) && mkdir($upload,0700),'Artwork fixture collision');
     $fixture = true;
-    file_put_contents($upload.'/design.pdf',"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n");
+    // Use a real one-page proof so the browser can check that the PDF is rendered.
+    $stream = "0.11 0.22 0.38 rg 20 40 360 80 re f 1 1 1 rg BT /F1 24 Tf 140 72 Td (PRINT-01) Tj ET";
+    $pdf = "%PDF-1.4\n";
+    $xref = "xref\n0 6\n0000000000 65535 f \n";
+    foreach ([
+        '<< /Type /Catalog /Pages 2 0 R >>',
+        '<< /Type /Pages /Count 1 /Kids [3 0 R] >>',
+        '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 160] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
+        '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+        '<< /Length '.strlen($stream)." >>\nstream\n$stream\nendstream",
+    ] as $index => $object) {
+        $xref .= sprintf("%010d 00000 n \n",strlen($pdf));
+        $pdf .= ($index+1)." 0 obj\n$object\nendobj\n";
+    }
+    file_put_contents($upload.'/design.pdf',$pdf.$xref."trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n".strlen($pdf)."\n%%EOF\n");
     foreach (['DOT63','PROMOFLOW'] as $app) {
         foreach (['HOST'=>'127.0.0.1','NAME'=>$name,'USER'=>'root','PASSWORD'=>'','PORT'=>3306] as $key=>$value) putenv($app.'_DB_'.$key.'='.$value);
     }

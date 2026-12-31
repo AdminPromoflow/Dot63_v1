@@ -45,6 +45,7 @@ final class SupplierOrders
             'all' => '1', 'open' => 'is_open', 'unpaid' => 'is_unpaid',
             'ordered' => 'is_new', 'pending_proof' => 'needs_proof',
             'in_production' => 'in_production', 'shipped' => 'is_shipped', 'delivered' => 'is_delivered',
+            'returns' => 'is_returned',
         ];
         if (!isset($filters[$filter]) || strlen($search) > 400 || $page < 1) {
             throw new InvalidArgumentException('Invalid order filters.', 422);
@@ -66,10 +67,11 @@ final class SupplierOrders
                 GROUP_CONCAT(DISTINCT j.status ORDER BY j.status) AS stages,
                 MAX(o.status = 'paid' AND j.status <> 'delivered') AS is_open,
                 MAX(o.status = 'paid' AND j.status = 'ordered') AS is_new,
-                MAX(o.status = 'paid' AND j.status = 'pending_proof') AS needs_proof,
+                MAX(o.status = 'paid' AND j.status IN ('ordered', 'pending_proof')) AS needs_proof,
                 MAX(o.status = 'paid' AND j.status = 'in_production') AS in_production,
                 MAX(o.status = 'paid' AND j.status = 'shipped') AS is_shipped,
-                MIN(o.status = 'paid' AND j.status = 'delivered') AS is_delivered,
+                MIN(CASE WHEN o.status = 'paid' AND j.status = 'delivered' THEN 1 ELSE 0 END) AS is_delivered,
+                MAX(o.status = 'paid' AND j.status IN ('returned', 'returns', 'return')) AS is_returned,
                 MAX(COALESCE(o.status, '') <> 'paid') AS is_unpaid,
                 MAX($match) AS found
             FROM jobs j " . self::SCOPE . "
@@ -79,6 +81,7 @@ final class SupplierOrders
         $matches = 'found AND ' . $filters[$filter];
         $counts = $this->pdo->prepare("SELECT COUNT(*) AS total, SUM(is_open) AS open_count,
                 SUM(needs_proof) AS pending_proof, SUM(in_production) AS in_production,
+                SUM(is_shipped) AS shipped, SUM(is_delivered) AS delivered, SUM(is_returned) AS returns,
                 SUM($matches) AS filtered
             FROM ($grouped) AS summary");
         $counts->execute($params);
@@ -100,6 +103,7 @@ final class SupplierOrders
             'total' => $stats['filtered'], 'counts' => [
                 'all' => $stats['total'], 'open' => $stats['open_count'],
                 'pending_proof' => $stats['pending_proof'], 'in_production' => $stats['in_production'],
+                'shipped' => $stats['shipped'], 'delivered' => $stats['delivered'], 'returns' => $stats['returns'],
             ],
         ];
     }
@@ -110,11 +114,12 @@ final class SupplierOrders
             SELECT o.order_id, o.status AS payment_status, o.created_at, o.currency,
                 c.name AS customer, c.email AS customer_email,
                 IF(o.status = 'paid', o.shipping_address_json, NULL) AS shipping,
-                j.job_id, j.status, j.quantity, j.price_per_unit, j.subtotal,
+                j.job_id, j.status, j.created_at AS job_created_at, j.quantity, j.price_per_unit, j.subtotal,
+                IF(o.status = 'paid', SUBSTRING_INDEX(j.notes, 'Customer session:', 1), NULL) AS job_notes,
                 IF(o.status = 'paid', j.pdf_artwork_link, NULL) AS artwork,
                 p.product_id, p.name AS product, p.SKU AS sku, v.SKU AS option_sku,
                 COALESCE(NULLIF(TRIM(jd.name), ''), v.name) AS option_name,
-                jd.price AS option_price, jd.quantity AS option_quantity
+                jd.variation_id, jd.price AS option_price, jd.quantity AS option_quantity
             FROM jobs j " . self::SCOPE . "
             LEFT JOIN customers c ON c.customer_id = o.customer_id AND o.status = 'paid'
             JOIN job_details jd ON jd.job_id = j.job_id
@@ -141,6 +146,7 @@ final class SupplierOrders
                 $path = ltrim((string)$row['artwork'], '/');
                 $jobs[$id] = [
                     'job_id' => $id, 'product_id' => (int)$row['product_id'], 'product' => $row['product'], 'sku' => $row['sku'],
+                    'created_at' => $row['job_created_at'], 'notes' => trim((string)$row['job_notes']),
                     'quantity' => (int)$row['quantity'], 'price_per_unit' => $row['price_per_unit'],
                     'subtotal' => $row['subtotal'], 'status' => $row['status'],
                     'artwork' => preg_match("~^controller/uploads/job-artworks/$id/[a-zA-Z0-9_-]+\\.pdf$~D", $path)
@@ -149,6 +155,7 @@ final class SupplierOrders
                 ];
             }
             $jobs[$id]['options'][] = [
+                'id' => (int)$row['variation_id'],
                 'name' => $row['option_name'], 'sku' => $row['option_sku'],
                 'price' => $row['option_price'], 'quantity' => $row['option_quantity'],
             ];

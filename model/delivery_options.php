@@ -34,6 +34,37 @@ final class DeliveryOptions
         if ($replacement !== null) array_unshift($options, $replacement);
         return json_encode(self::normalize($options));
     }
+    // Call only with jobs already scoped to the viewer. Checkout saves the
+    // destination, but lead times come from the current product configuration.
+    public static function forJobs(PDO $db, array $jobs): array
+    {
+        $catalogs = [];
+        $result = [];
+        foreach ($jobs as $job) {
+            $productId = (int)$job['product_id'];
+            $job['delivery'] = null;
+            if ($productId && !array_key_exists($productId, $catalogs)) {
+                try {
+                    $catalogs[$productId] = self::catalog($db, $productId);
+                } catch (InvalidArgumentException $error) {
+                    $catalogs[$productId] = null;
+                }
+            }
+            $catalog = $catalogs[$productId] ?? null;
+            if ($catalog) {
+                $ids = array_column($job['options'], 'id');
+                $job['delivery'] = [
+                    'variations' => array_values(array_filter($catalog['variations'], static fn($v) => in_array($v['id'], $ids, true))),
+                    'prices' => array_values(array_filter($catalog['prices'], static fn($p) =>
+                        in_array($p['variationId'], $ids, true) && $job['quantity'] >= $p['min']
+                        && (!$p['max'] || $job['quantity'] <= $p['max']))),
+                ];
+            }
+            $result[] = $job;
+        }
+        return $result;
+    }
+
     public static function catalog(PDO $pdo, int $productId): array
     {
         $stmt = $pdo->prepare('SELECT * FROM variations WHERE product_id = ?');
