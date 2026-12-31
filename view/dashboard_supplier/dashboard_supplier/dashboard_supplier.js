@@ -222,6 +222,11 @@ class ClassDashboardSupplier {
       const contacts = this.element("div", "", "ds-contacts");
       contacts.append(customer, shipping);
       this.detail.append(contacts);
+      const email = this.element("button", "Email manufacturer", "ds-manage");
+      email.type = "button";
+      email.id = "email-manufacturer";
+      email.dataset.dispatchOrder = order.order_id;
+      this.detail.append(email);
     } else {
       this.detail.append(this.element("p", "Payment has not been confirmed. Production changes, artwork and delivery details are unavailable.", "ds-notice"));
     }

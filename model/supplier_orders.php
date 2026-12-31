@@ -8,14 +8,15 @@ final class SupplierOrders
 
     // A cart job is built from variations of one product. Resolve it once per job
     // so options cannot inflate totals or give access to an ambiguous legacy job.
-    private const SCOPE = "
-        JOIN orders o ON o.order_id = j.order_id
-        JOIN products p ON p.supplier_id = ? AND p.product_id = (
+    public const JOB_PRODUCT = "p.product_id = (
             SELECT MIN(v.product_id)
             FROM job_details d LEFT JOIN variations v ON v.variation_id = d.variation_id
             WHERE d.job_id = j.job_id
             HAVING COUNT(DISTINCT v.product_id) = 1 AND COUNT(v.product_id) = COUNT(*)
         )";
+    private const SCOPE = "
+        JOIN orders o ON o.order_id = j.order_id
+        JOIN products p ON p.supplier_id = ? AND " . self::JOB_PRODUCT;
 
     private PDO $pdo;
     private array $supplier;
@@ -31,6 +32,11 @@ final class SupplierOrders
             throw new RuntimeException('Unable to identify a unique supplier account.', 403);
         }
         $this->supplier = $accounts[0];
+    }
+
+    public function supplier(): array
+    {
+        return $this->supplier;
     }
 
     public function dashboard(string $search, string $filter, int $page): array
@@ -106,7 +112,7 @@ final class SupplierOrders
                 IF(o.status = 'paid', o.shipping_address_json, NULL) AS shipping,
                 j.job_id, j.status, j.quantity, j.price_per_unit, j.subtotal,
                 IF(o.status = 'paid', j.pdf_artwork_link, NULL) AS artwork,
-                p.name AS product, p.SKU AS sku, v.SKU AS option_sku,
+                p.product_id, p.name AS product, p.SKU AS sku, v.SKU AS option_sku,
                 COALESCE(NULLIF(TRIM(jd.name), ''), v.name) AS option_name,
                 jd.price AS option_price, jd.quantity AS option_quantity
             FROM jobs j " . self::SCOPE . "
@@ -134,7 +140,7 @@ final class SupplierOrders
             if (!isset($jobs[$id])) {
                 $path = ltrim((string)$row['artwork'], '/');
                 $jobs[$id] = [
-                    'job_id' => $id, 'product' => $row['product'], 'sku' => $row['sku'],
+                    'job_id' => $id, 'product_id' => (int)$row['product_id'], 'product' => $row['product'], 'sku' => $row['sku'],
                     'quantity' => (int)$row['quantity'], 'price_per_unit' => $row['price_per_unit'],
                     'subtotal' => $row['subtotal'], 'status' => $row['status'],
                     'artwork' => preg_match("~^controller/uploads/job-artworks/$id/[a-zA-Z0-9_-]+\\.pdf$~D", $path)

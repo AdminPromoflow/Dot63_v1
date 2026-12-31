@@ -6,16 +6,26 @@ La página `view/forg_password/index.php?account=customer` recupera cuentas de c
 
 1. Ejecutar **solo** `controller/config/migrations/20261027_add_password_recovery.sql` en la base de datos de la instalación. La migración es aditiva e idempotente. El archivo completo `mySQL.sql` es para reconstrucciones y elimina tablas existentes.
 2. Configurar `DOT63_PUBLIC_URL` con la URL pública HTTPS de la instalación, incluyendo su subdirectorio si existe. El valor predeterminado es `https://lanyardsforyou.com`. Para desarrollo se admite una URL local HTTP.
-3. Configurar el [correo de Dot63](#correo-de-dot63) en el entorno PHP del servidor.
+3. Configurar el [correo de Dot63](#correo-de-dot63).
 4. Comprobar las credenciales de base de datos en el entorno PHP o en `controller/config/database.local.php`.
 
 La migración se aplicó a `dot63` local durante el desarrollo. La configuración local existente apuntaba a `u273173398_dot63` y devolvía acceso denegado. Se conservó ese archivo; las pruebas usaron variables explícitas y una base temporal. No se verificó entrega a un buzón real.
 
 ## Correo de Dot63
 
-Recuperación, registro, aprobaciones, pagos y pedidos usan el mismo remitente. Al desplegar `controller/emails/send_emails.php`, define `DOT63_SMTP_PASSWORD` con la contraseña vigente del buzón `admin@promoflow.net` en el entorno PHP de Dot63. Si ya usas directivas `SetEnv` en el servidor, revisa allí las variables `DOT63_SMTP_*`. No guardes la clave en el repositorio. `.env.example` es una referencia y la aplicación no carga un archivo `.env` automáticamente.
+Recuperación, registro, aprobaciones, pagos y pedidos usan el mismo remitente.
 
-Las variables del servidor tienen prioridad. Actualiza o elimina las que aún apunten a la cuenta anterior para usar estos valores predeterminados.
+### Buzón de PromoFlow en Hostinger
+
+1. Sube `controller/emails/send_emails.php` y `controller/config/smtp.local.php` a las mismas rutas dentro de Dot63. Si instalas desde Git, crea `smtp.local.php` copiando `smtp.local.example.php` en esa carpeta. Git excluye el archivo con la contraseña.
+2. En `controller/config/smtp.local.php`, reemplaza solo `PEGA_AQUI_TU_CONTRASENA` en la línea 9 por la contraseña vigente de `admin@promoflow.net`. Pégala en una sola línea, sin añadir comillas ni espacios. Conserva las dos líneas que la rodean. Para cambiar la clave en el futuro, edita únicamente esa línea en el servidor.
+3. Comprueba la entrega con una cuenta de prueba. Conserva el archivo privado en futuros despliegues.
+
+Con `smtp.hostinger.com` en el puerto `587`, la contraseña local activa la cuenta de PromoFlow y tiene prioridad sobre los datos de cuenta del entorno. Si usas otro servidor o puerto, Dot63 solo usa las credenciales del entorno.
+
+### Configuración alternativa mediante variables de entorno
+
+Si falta el archivo, la línea 9 está en blanco o se conserva el marcador, Dot63 utiliza `DOT63_SMTP_PASSWORD` y las variables del entorno PHP. `.env.example` es una referencia y la aplicación no carga un archivo `.env` automáticamente. No guardes la clave en el repositorio.
 
 | Variable | Valor predeterminado |
 | --- | --- |
@@ -28,7 +38,7 @@ Las variables del servidor tienen prioridad. Actualiza o elimina las que aún ap
 
 Conserva `DOT63_PUBLIC_URL` con la URL de la tienda para que los enlaces de recuperación y de pedidos sigan apuntando a Dot63.
 
-Si cambias la contraseña del buzón en el proveedor, actualiza también las demás aplicaciones que la usan. El módulo Ullman Sails de Promoflow lee `.ullman-smtp-password` en la carpeta superior a la raíz de esa instalación. Dot63 lee su propia variable `DOT63_SMTP_PASSWORD`.
+Si cambias la contraseña del buzón en el proveedor, actualiza también las demás aplicaciones que la usan. El módulo Ullman Sails de Promoflow lee `.ullman-smtp-password` en la carpeta superior a la raíz de esa instalación.
 
 ## Comportamiento
 

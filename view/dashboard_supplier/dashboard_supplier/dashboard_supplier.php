@@ -137,4 +137,5 @@ $orderCards = [
   </dialog>
 </main>
 
+<?php require __DIR__ . '/../../manufacturer_orders/dialog.php'; ?>
 <script src="./dashboard_supplier/dashboard_supplier.js?v=<?= $jsTime ?>"></script>

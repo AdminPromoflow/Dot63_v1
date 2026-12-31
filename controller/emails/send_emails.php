@@ -310,6 +310,34 @@ class EmailsSender
         }
     }
 
+    public function sendManufacturerOrder(array $message): bool
+    {
+        $this->notificationType = 'manufacturer_order';
+        try {
+            $mail = $this->createMailer();
+        } catch (Throwable $e) {
+            throw new RuntimeException('The outgoing mailbox is not configured. Contact the administrator.', 503);
+        }
+        $mail->addAddress($message['email'], $message['name']);
+        $mail->Subject = $message['subject'];
+        $mail->isHTML(false);
+        $mail->Body = $message['body'];
+        $remaining = 16 * 1024 * 1024;
+        $attached = [];
+        foreach ($message['attachments'] as $job) {
+            if (!$this->attachJobArtwork($mail, $job, $message['order_id'], $remaining, $attached)) {
+                throw new RuntimeException('An artwork PDF is unavailable or too large. Check the files or deselect artwork.', 422);
+            }
+        }
+        try {
+            return $this->deliver($mail);
+        } catch (\PHPMailer\PHPMailer\Exception $e) {
+            $code = (int)($mail->getSMTPInstance()->getError()['smtp_code'] ?? 0);
+            error_log('Dot63 manufacturer order email failed. SMTP code '.$code);
+            throw new RuntimeException('The mail server did not accept this email. Check the send history before retrying.', 503);
+        }
+    }
+
     private function attachJobArtwork(PHPMailer $mail, array $job, int $orderId, int &$bytesLeft, array &$attachedPaths): string
     {
         $jobId = (int)($job['job_id'] ?? 0);
@@ -492,6 +520,22 @@ class EmailsSender
         }
     }
 
+    private function localPromoflowPassword(): string
+    {
+        $file = __DIR__ . '/../config/smtp.local.php';
+        if (!is_file($file)) {
+            return '';
+        }
+        if (!defined('DOT63_SMTP_CONFIG_ALLOWED')) {
+            define('DOT63_SMTP_CONFIG_ALLOWED', true);
+        }
+        $password = require $file;
+        if (!is_string($password) || strpbrk($password, "\r\n") !== false) {
+            throw new RuntimeException('Invalid Dot63 SMTP password file.');
+        }
+        return $password === 'PEGA_AQUI_TU_CONTRASENA' ? '' : $password;
+    }
+
     protected function createMailer(): PHPMailer
     {
         $mail = new PHPMailer(true);
@@ -500,19 +544,26 @@ class EmailsSender
         $mail->Host = $this->environmentValue('DOT63_SMTP_HOST', 'smtp.hostinger.com');
         $mail->Port = (int)$this->environmentValue('DOT63_SMTP_PORT', '587');
         $mail->SMTPAuth = true;
-        $mail->Username = $this->environmentValue('DOT63_SMTP_USERNAME', 'admin@promoflow.net');
-        $mail->Password = $this->environmentValue('DOT63_SMTP_PASSWORD', '');
+
+        // Never send the local PromoFlow password to a custom SMTP endpoint.
+        $localPassword = $mail->Host === 'smtp.hostinger.com' && $mail->Port === 587
+            ? $this->localPromoflowPassword() : '';
+        // Keep the mailbox and sender together even if the server still has the old account.
+        $accountValue = fn(string $key, string $default): string =>
+            $localPassword !== '' ? $default : $this->environmentValue($key, $default);
+        $mail->Username = $accountValue('DOT63_SMTP_USERNAME', 'admin@promoflow.net');
+        $mail->Password = $accountValue('DOT63_SMTP_PASSWORD', $localPassword);
         if ($mail->Password === '') {
-            throw new RuntimeException('DOT63_SMTP_PASSWORD must be configured before sending email.');
+            throw new RuntimeException('DOT63_SMTP_PASSWORD must be configured or set in controller/config/smtp.local.php.');
         }
         $mail->SMTPSecure = PHPMailer::ENCRYPTION_STARTTLS;
         $mail->Timeout = max(5, (int)$this->environmentValue('DOT63_SMTP_TIMEOUT', '15'));
         $mail->CharSet = 'UTF-8';
         $mail->Encoding = 'base64';
-        $mail->Hostname = $this->environmentValue('DOT63_SMTP_HELO_HOST', 'promoflow.net');
+        $mail->Hostname = $accountValue('DOT63_SMTP_HELO_HOST', 'promoflow.net');
 
-        $fromEmail = $this->environmentValue('DOT63_SMTP_FROM_EMAIL', $mail->Username);
-        $fromName = $this->environmentValue('DOT63_SMTP_FROM_NAME', '.63');
+        $fromEmail = $accountValue('DOT63_SMTP_FROM_EMAIL', $mail->Username);
+        $fromName = $accountValue('DOT63_SMTP_FROM_NAME', '.63');
         $mail->setFrom($fromEmail, $fromName);
         $mail->Sender = $fromEmail;
         $mail->addReplyTo($fromEmail, $fromName);
