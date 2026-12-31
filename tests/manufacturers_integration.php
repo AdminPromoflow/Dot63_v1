@@ -25,6 +25,9 @@ function deniedFactory(callable $fn, int $status): void {
 }
 $root = dirname(__DIR__);
 $promo = realpath($root.'/../Promoflow_v1');
+if (!$promo) throw new RuntimeException('Expected sibling Promoflow_v1 for integration tests.');
+checkFactory(!class_exists('Manufacturers',false),'Dot63 must not load the directory or administrative write methods');
+require_once $promo.'/model/promoflow/manufacturers.php';
 $admin = new PDO('mysql:host=127.0.0.1;charset=utf8mb4','root','',[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION]);
 $name = 'dot63_manufacturers_test_'.bin2hex(random_bytes(6));
 $temp = sys_get_temp_dir().'/'.$name;
@@ -113,7 +116,6 @@ try {
     checkFactory(count($directory->directory())===2,'Delete failed');
     echo "PASS migration, CRUD, isolation, permissions, grouped jobs, safe mail, artwork, history and duplicate protection\n";
 
-    if (!$promo) throw new RuntimeException('Expected sibling Promoflow_v1 for integration tests.');
     mkdir($temp,0700);
     mkdir($temp.'/web',0700);
     symlink($root,$temp.'/web/Dot63_v1');
@@ -142,7 +144,7 @@ try {
         usleep(50000);
     }
     $call=static function (string $user,array $payload,int $expected=200,bool $promo=false,bool $csrf=true) use ($host,$sessions,$token) {
-        $path = $promo?'/Promoflow_v1/controller/dot63/manufacturers.php':'/Dot63_v1/controller/order/manufacturers.php';
+        $path = $promo?'/Promoflow_v1/controller/promoflow/manufacturers.php':'/Dot63_v1/controller/order/manufacturers.php';
         $curl=curl_init('http://'.$host.$path);
         if ($csrf) $payload['_csrf']=$token;
         curl_setopt_array($curl,[CURLOPT_RETURNTRANSFER=>true,CURLOPT_COOKIE=>'PHPSESSID='.$sessions[$user],
@@ -155,6 +157,10 @@ try {
     $call('viewer',['action'=>'directory'],403,true);
     $call('admin',['action'=>'directory'],419,true,false);
     $call('admin',['action'=>'directory'],200,true);
+    foreach (['directory','editor','products','save','delete'] as $action) {
+        $call('admin',['action'=>$action,'admin'=>true],400);
+        $call('west',['action'=>$action],403,true);
+    }
     $call('west',['action'=>'orders','admin'=>true],403);
     $call('admin',['action'=>'orders','admin'=>true]);
     $call('west',['action'=>'workspace','order_id'=>12,'supplier_id'=>2],403);

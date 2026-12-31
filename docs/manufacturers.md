@@ -2,6 +2,8 @@
 
 ## Permisos en PromoFlow
 
+El administrador crea, consulta, modifica y elimina fabricantes en PromoFlow. Tanto el controlador como el modelo están en el proyecto PromoFlow, en `controller/promoflow/manufacturers.php` y `model/promoflow/manufacturers.php`. Las relaciones se guardan junto al catálogo en la base de Dot63. Dot63 consulta los permisos para enviar órdenes y registra el historial. Su controlador de órdenes rechaza las operaciones de administración del directorio.
+
 1. Inicia sesión como administrador y abre **Manufacturers** en la barra lateral.
 2. Usa **Add manufacturer** o **View & edit**. Escribe el nombre y el correo de producción del fabricante. Este correo será el único destinatario de cada envío.
 3. En **Suppliers & products**, marca uno o varios suppliers. En cada uno, selecciona los productos permitidos o activa **All products, including future products** si también quieres autorizar productos futuros.

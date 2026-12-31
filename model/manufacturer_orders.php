@@ -2,11 +2,23 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/supplier_orders.php';
-require_once __DIR__ . '/manufacturers.php';
 
 final class ManufacturerOrders
 {
-    public function __construct(private PDO $db) {}
+    private PDO $db;
+
+    public function __construct(PDO $db)
+    {
+        $this->db = $db;
+    }
+
+    public static function id($id): int
+    {
+        if (!is_int($id) || $id < 1) {
+            throw new InvalidArgumentException('Select a valid record.', 422);
+        }
+        return $id;
+    }
 
     private function query(string $sql, array $params = []): PDOStatement
     {
@@ -116,7 +128,7 @@ final class ManufacturerOrders
         $order = $this->paid($scope,$id);
         $supplier = $scope->supplier();
         $sid = (int)$supplier['supplier_id'];
-        $mid = Manufacturers::id($input['manufacturer_id'] ?? null);
+        $mid = self::id($input['manufacturer_id'] ?? null);
         $grant = $this->permissions($sid)[$mid] ?? null;
         if (!$grant) throw new RuntimeException('Manufacturer is no longer available for this supplier.',403);
         $ids = $input['jobs'] ?? null;
@@ -124,7 +136,7 @@ final class ManufacturerOrders
         if (!is_array($ids) || !$ids || count($ids)>count($order['jobs']) || !is_array($fields)) {
             throw new InvalidArgumentException('Choose jobs and information to include.',422);
         }
-        $ids = array_values(array_map([Manufacturers::class,'id'],$ids));
+        $ids = array_values(array_map([self::class,'id'],$ids));
         $allowed = ['date','sku','specifications','artwork'];
         if ($grant['delivery'] && $order['shipping']) $allowed[] = 'delivery';
         foreach ($fields as $field) {

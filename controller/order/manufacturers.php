@@ -19,7 +19,7 @@ try {
         if ($action==='orders') {
             $result = $service->allOrders((int)($input['page'] ?? 1),(int)($input['supplier_id'] ?? 0),(string)($input['search'] ?? ''));
         } else {
-            $scope = $service->forSupplier(Manufacturers::id($input['supplier_id'] ?? null));
+            $scope = $service->forSupplier(ManufacturerOrders::id($input['supplier_id'] ?? null));
         }
     } else {
         $email = Dot63Security::supplierEmail();
@@ -31,7 +31,7 @@ try {
         $actor = 'supplier:'.$scope->supplier()['supplier_id'];
     }
     if ($action!=='orders') {
-        $id = Manufacturers::id($input['order_id'] ?? null);
+        $id = ManufacturerOrders::id($input['order_id'] ?? null);
         if ($action==='workspace') {
             $result = $service->workspace($scope,$id);
         } else {
